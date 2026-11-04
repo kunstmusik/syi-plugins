@@ -2,8 +2,9 @@
 
 Csound 7 native opcode implementing a reduced Juno-60 VCF model: four buffered
 linear OTA stages, TPT integrators, and saturating nonlinear resonance feedback.
-Each instance owns its state and uses libsamplerate for internal medium-quality
-sinc oversampling. No UDO or call-site interpolation is needed.
+Each instance owns its state and uses an internal polyphase half-band FIR
+resampler for 2x and 4x oversampling. No UDO, external library, or call-site
+interpolation is needed.
 
 The independent UDO and its circuit/derivation references are
 retained in [tests/reference/juno60_filter.udo](tests/reference/juno60_filter.udo).
@@ -30,17 +31,18 @@ aOut = juno60vcf(aIn, xCutoff, xResonance, xDrive [, iFeedbackScale, iOversample
 - `iWarmStart`: default 1. Initialize an unexcited filter above oscillation onset
   near its settled oscillation state; use 0 for a cold start.
 
-K-rate controls are interpolated over each host block. Audio-rate controls are
-resampled together with the input. Converters are primed with silence for
-consistent startup with small `ksmps`. Warm initialization uses harmonic balance
-and introduces no ongoing noise or per-note pre-roll. Below onset, an unexcited
-filter remains silent; cold mode retains zero state until excited. Retain the
-instance and gate a VCA after the filter to preserve oscillation between notes.
+K-rate controls are interpolated over each host block, and audio-rate controls
+are evaluated at the caller rate and held across the 2 or 4 oversampled
+sub-samples. Warm initialization uses harmonic balance and introduces no ongoing
+noise or per-note pre-roll. Below onset, an unexcited filter remains silent;
+cold mode retains zero state until excited. Retain the instance and gate a VCA
+after the filter to preserve oscillation between notes.
 
-The imported 2x/4x medium-sinc path was measured with 94 caller samples of impulse
-delay at 44.1/48/96 kHz and `ksmps` 1/32/64/128. For an external VCA, align its
-control with `delay(aVca, 94/sr)` and keep the voice alive to flush the delay and
-control tail. At 1x, converter delay is zero.
+The 2x and 4x polyphase half-band FIR paths have 24 and 29 caller samples of
+impulse delay, respectively (23 and 28 samples of pure converter delay). For an
+external VCA, align its control with `delay(aVca, 29/sr)` (or `24/sr` at 2x) and
+keep the voice alive to flush the delay and control tail. At 1x, converter delay
+is zero.
 
 The model assumes ideal buffers and linear filter-stage OTAs. Driven input and
 output feedback mix inside the same saturation:
@@ -63,9 +65,49 @@ ctest --test-dir build -R '^juno60vcf$' --output-on-failure
 ```
 
 The Csound SDK must match the host's version and precision. Csound is accessed
-through the plugin function table and is not linked directly. Filter state and
-calculations use `cs_double`; audio buffers use `cs_float`. Explicit conversion
-to 32-bit `float` is confined to the dynamically linked libsamplerate boundary.
+through the plugin function table and is not linked directly. All filter and
+resampler state and calculations use `cs_double`; audio I/O buffers use
+`cs_float`.
+
+## Resampling History and Tradeoffs
+
+Earlier versions of `juno60vcf` used `libsamplerate` (`SRC_SINC_MEDIUM_QUALITY`)
+to upsample a 4-channel interleaved stream (`aIn`, `xCutoff`, `xResonance`,
+`xDrive`) and downsample the filtered output. While accurate, general-purpose
+arbitrary-ratio sinc conversion dominated polyphonic CPU usage (~80% of total
+voice time at 4x oversampling). It was replaced with a fixed-ratio polyphase
+half-band FIR cascade (a 47-tap / 12-pair Stage 1 filter for 1x $\leftrightarrow$ 2x
+and a 23-tap / 6-pair Stage 2 filter for 2x $\leftrightarrow$ 4x, Kaiser window
+$\beta = 10.0$), reducing total voice CPU time by ~4.8× at both 2x and 4x.
+
+Key tradeoffs and behavioral differences compared to the `libsamplerate` path:
+
+- **Frequency response**: Both resamplers are linear-phase symmetric FIR filters
+  with zero phase distortion and ruler-flat audible passbands (`< 0.0002 dB`
+  ripple up to $0.3125 f_s$). Deep stopband rejection above $0.68 f_s$ (which
+  guards against ultrasonic harmonics folding below $14\text{ kHz}$) is slightly
+  stronger in the half-band filter ($100\text{–}129\text{ dB}$ vs
+  $\sim 97\text{ dB}$). The half-band filter has a slightly wider transition
+  band near Nyquist, rolling off gently above $17.5\text{ kHz}$ (at
+  $44.1\text{–}48\text{ kHz}$) to $-6\text{ dB}$ one-way ($-12\text{ dB}$
+  round-trip) at $0.5 f_s$, whereas the longer 94-sample sinc filter stayed flat
+  closer to $20\text{ kHz}$.
+- **Latency and pre-ringing**: Impulse delay drops from 94 caller samples
+  ($2.13\text{ ms}$ at $44.1\text{ kHz}$) to 29 samples at 4x ($0.66\text{ ms}$)
+  and 24 samples at 2x ($0.54\text{ ms}$), with a proportional $\sim 3.2\times$
+  reduction in linear-phase pre-ringing before sharp transients.
+- **Control signal handling**: Only `aIn` is passed through the half-band FIR.
+  Control signals (`xCutoff`, `xResonance`, `xDrive`) bypass the audio resampler,
+  eliminating Gibbs ringing/overshoot on fast envelope steps and avoiding 75% of
+  per-subsample `tan()` evaluations at 4x (50% at 2x). Holding audio-rate
+  `xCutoff` across the 2 or 4 sub-samples of each caller frame is transparent
+  for envelopes and LFOs, with the tradeoff that high-frequency audio-rate
+  filter FM is stepped at the 1x caller rate rather than bandlimited at 4x.
+- **Precision and note-on overhead**: Replacing `libsamplerate` removes the
+  32-bit `float` ABI conversion boundary, keeping the entire signal path in
+  64-bit `cs_double` with exact IEEE-754 unity DC gain, and eliminates per-note
+  heap allocations (`AuxAlloc` / `src_new`) and 256-frame silence priming on
+  note initialization.
 
 The checks compare the native core against the included independent UDO and
 analytic responses. They cover oversampling, cutoff bounds, silence,

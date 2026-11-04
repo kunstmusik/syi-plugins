@@ -9,10 +9,9 @@ README, CMake target, source, examples, and tests.
 
 ## Build
 
-Requires CMake 3.18 or newer, a C compiler, Csound 7 SDK headers matching the
-host's version and sample precision, pkg-config, and libsamplerate development
-files. Tests also require Python 3 and the Csound 7 executable; they use only
-Python's standard library.
+Requires CMake 3.18 or newer, a C compiler, and Csound 7 SDK headers matching
+the host's version and sample precision. Tests also require Python 3 and the
+Csound 7 executable; they use only Python's standard library.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

@@ -6,7 +6,6 @@
  * Hardware/derivation references and provisional calibration are in that UDO.
  */
 #include "csdl.h"
-#include <samplerate.h>
 #include <math.h>
 #include <string.h>
 
@@ -14,17 +13,42 @@
 #error "juno60vcf requires the Csound 7 plugin SDK"
 #endif
 
+#define HB1_TAPS 12
+#define HB2_TAPS 6
+
+/* Symmetric half-band FIR polyphase coefficients (Kaiser window, beta = 10.0),
+   normalized to exact IEEE-754 unity DC gain (0.5 + 2 * sum(c) == 1.0).
+   Stage 1 (1x <-> 2x): 47-tap half-band FIR (12 distinct non-zero tap pairs),
+   < 0.0002 dB passband error up to 0.3125*sr, > 100 dB stopband attenuation.
+   Stage 2 (2x <-> 4x): 23-tap half-band FIR (6 distinct non-zero tap pairs),
+   < 0.0001 dB passband error, > 91 dB stopband attenuation. */
+static const cs_double hb1_coeffs[HB1_TAPS] = {
+    +3.15698525275472930e-01, -9.84972310682551006e-02,
+    +5.17060185561123847e-02, -3.01197384594359269e-02,
+    +1.77262121743487835e-02, -1.01112972549346723e-02,
+    +5.43860629538211408e-03, -2.68871717558102517e-03,
+    +1.18383105529957697e-03, -4.42119381726754630e-04,
+    +1.27284433149891033e-04, -2.13744498321955666e-05,
+};
+
+static const cs_double hb2_coeffs[HB2_TAPS] = {
+    +3.07971676616605905e-01, -7.85268322032753596e-02,
+    +2.69299083110771005e-02, -7.74223173750877413e-03,
+    +1.48327857585346884e-03, -1.15799562752328278e-04,
+};
+
 typedef struct {
     OPDS h;
     cs_float *out, *in, *cutoff, *resonance, *drive, *scale, *oversampling, *warm_start;
     cs_double z[4], last_cutoff, g, b, g2, g3, g4;
     cs_double pi_over_sr, max_cutoff, level, previous[3], warm_feedback;
     int audio[3], control[3], factor;
-    SRC_STATE *up, *down;
-    AUXCH buffers, src_buffers;
-    cs_float *input, *upsampled, *filtered, *output;
-    /* libsamplerate's ABI requires float, regardless of Csound precision. */
-    float *src_input, *src_output;
+    cs_double up1_state[2 * HB1_TAPS];
+    cs_double up2_state[2 * HB2_TAPS];
+    cs_double down2_even[2 * HB2_TAPS];
+    cs_double down2_odd[HB2_TAPS + 1];
+    cs_double down1_even[2 * HB1_TAPS];
+    cs_double down1_odd[2 * HB1_TAPS];
 } JUNO60VCF;
 
 /* R1/R2=1.5k, R3=100k, R5=47k, R24=10k, stage feedback=68k.
@@ -35,6 +59,80 @@ static const cs_double input_compensation =
 static cs_double clamp(cs_double value, cs_double lo, cs_double hi)
 {
     return fmin(hi, fmax(lo, value));
+}
+
+static inline void hb1_upsample(cs_double *state, cs_double x,
+                                cs_double *out0, cs_double *out1)
+{
+    for (int i = 2 * HB1_TAPS - 1; i > 0; --i)
+        state[i] = state[i - 1];
+    state[0] = x;
+    cs_double acc = 0.0;
+    for (int j = 0; j < HB1_TAPS; ++j)
+        acc += hb1_coeffs[j] * (state[HB1_TAPS - 1 - j] + state[HB1_TAPS + j]);
+    *out0 = 2.0 * acc;
+    *out1 = state[HB1_TAPS - 1];
+}
+
+static inline void hb2_upsample(cs_double *state, cs_double x,
+                                cs_double *out0, cs_double *out1)
+{
+    for (int i = 2 * HB2_TAPS - 1; i > 0; --i)
+        state[i] = state[i - 1];
+    state[0] = x;
+    cs_double acc = 0.0;
+    for (int j = 0; j < HB2_TAPS; ++j)
+        acc += hb2_coeffs[j] * (state[HB2_TAPS - 1 - j] + state[HB2_TAPS + j]);
+    *out0 = 2.0 * acc;
+    *out1 = state[HB2_TAPS - 1];
+}
+
+static inline cs_double hb1_downsample_even(cs_double *even_state,
+                                            cs_double *odd_state,
+                                            cs_double in0, cs_double in1)
+{
+    for (int i = 2 * HB1_TAPS - 1; i > 0; --i)
+        even_state[i] = even_state[i - 1];
+    even_state[0] = in0;
+    for (int i = HB1_TAPS; i > 0; --i)
+        odd_state[i] = odd_state[i - 1];
+    odd_state[0] = in1;
+    cs_double acc = 0.5 * odd_state[HB1_TAPS];
+    for (int j = 0; j < HB1_TAPS; ++j)
+        acc += hb1_coeffs[j] * (even_state[HB1_TAPS - 1 - j] + even_state[HB1_TAPS + j]);
+    return acc;
+}
+
+static inline cs_double hb2_downsample_even(cs_double *even_state,
+                                            cs_double *odd_state,
+                                            cs_double in0, cs_double in1)
+{
+    for (int i = 2 * HB2_TAPS - 1; i > 0; --i)
+        even_state[i] = even_state[i - 1];
+    even_state[0] = in0;
+    for (int i = HB2_TAPS; i > 0; --i)
+        odd_state[i] = odd_state[i - 1];
+    odd_state[0] = in1;
+    cs_double acc = 0.5 * odd_state[HB2_TAPS];
+    for (int j = 0; j < HB2_TAPS; ++j)
+        acc += hb2_coeffs[j] * (even_state[HB2_TAPS - 1 - j] + even_state[HB2_TAPS + j]);
+    return acc;
+}
+
+static inline cs_double hb1_downsample_odd(cs_double *even_state,
+                                           cs_double *odd_state,
+                                           cs_double in0, cs_double in1)
+{
+    for (int i = HB1_TAPS - 1; i > 0; --i)
+        even_state[i] = even_state[i - 1];
+    even_state[0] = in0;
+    for (int i = 2 * HB1_TAPS - 1; i > 0; --i)
+        odd_state[i] = odd_state[i - 1];
+    odd_state[0] = in1;
+    cs_double acc = 0.5 * even_state[HB1_TAPS - 1];
+    for (int j = 0; j < HB1_TAPS; ++j)
+        acc += hb1_coeffs[j] * (odd_state[HB1_TAPS - 1 - j] + odd_state[HB1_TAPS + j]);
+    return acc;
 }
 
 static cs_double filter_sample(JUNO60VCF *p, cs_double input, cs_double cutoff,
@@ -109,18 +207,8 @@ static cs_double filter_sample(JUNO60VCF *p, cs_double input, cs_double cutoff,
     return u;
 }
 
-static int32_t juno60vcf_deinit(CSOUND *csound, JUNO60VCF *p)
-{
-    (void)csound;
-    if (p->up) p->up = src_delete(p->up);
-    if (p->down) p->down = src_delete(p->down);
-    /* AUXCH storage is released by Csound. */
-    return OK;
-}
-
 static int32_t juno60vcf_init(CSOUND *csound, JUNO60VCF *p)
 {
-    juno60vcf_deinit(csound, p);
     cs_double factor = *p->oversampling;
     if (factor == 0.0) factor = 4.0;
     if (factor != 1.0 && factor != 2.0 && factor != 4.0)
@@ -139,87 +227,24 @@ static int32_t juno60vcf_init(CSOUND *csound, JUNO60VCF *p)
     p->level = 2.217661865 * fmax(*p->scale, 0.000001) * csound->Get0dBFS(csound);
     p->last_cutoff = -1.0;
     memset(p->z, 0, sizeof(p->z));
+    memset(p->up1_state, 0, sizeof(p->up1_state));
+    memset(p->up2_state, 0, sizeof(p->up2_state));
+    memset(p->down2_even, 0, sizeof(p->down2_even));
+    memset(p->down2_odd, 0, sizeof(p->down2_odd));
+    memset(p->down1_even, 0, sizeof(p->down1_even));
+    memset(p->down1_odd, 0, sizeof(p->down1_odd));
     cs_float *args[] = {p->cutoff, p->resonance, p->drive};
     for (int i = 0; i < 3; ++i) {
         p->audio[i] = IS_ASIG_ARG(args[i]);
         p->control[i] = IS_KSIG_ARG(args[i]);
         p->previous[i] = *args[i];
     }
-    if (p->factor == 1) return OK;
-
-    uint32_t n = GetLocalKsmps(&p->h);
-    size_t count = (size_t)n * (5 + 5*p->factor);
-    csound->AuxAlloc(csound, count * sizeof(cs_float), &p->buffers);
-    size_t src_count = (size_t)n * (4 + 4*p->factor);
-    csound->AuxAlloc(csound, src_count * sizeof(float), &p->src_buffers);
-    if (!p->buffers.auxp || !p->src_buffers.auxp)
-        return csound->InitError(csound, "juno60vcf: buffer allocation failed");
-    p->input = (cs_float *)p->buffers.auxp;
-    p->upsampled = p->input + 4*n;
-    p->filtered = p->upsampled + 4*n*p->factor;
-    p->output = p->filtered + n*p->factor;
-    p->src_input = (float *)p->src_buffers.auxp;
-    p->src_output = p->src_input + 4*n;
-    int error = 0;
-    /* One interleaved converter keeps all four input signals aligned. */
-    p->up = src_new(SRC_SINC_MEDIUM_QUALITY, 4, &error);
-    if (p->up) p->down = src_new(SRC_SINC_MEDIUM_QUALITY, 1, &error);
-    if (!p->up || !p->down) {
-        juno60vcf_deinit(csound, p);
-        return csound->InitError(csound, "juno60vcf: SRC initialization: %s",
-                                 src_strerror(error));
-    }
-    /* Prime both converters with silence: continuous, block-size-independent
-       startup latency, and no discarded input or stale partial output blocks. */
-    /* These temporary buffers also belong to the libsamplerate boundary. */
-    float zeros[256*4] = {0};
-    float discard[256*4*4];
-    SRC_DATA prime = {0};
-    prime.data_in = zeros;
-    prime.data_out = discard;
-    prime.input_frames = 256;
-    prime.output_frames = 256*p->factor;
-    prime.src_ratio = p->factor;
-    error = src_process(p->up, &prime);
-    if (!error) {
-        prime.input_frames = 256*p->factor;
-        prime.output_frames = 256;
-        prime.src_ratio = 1.0/p->factor;
-        error = src_process(p->down, &prime);
-    }
-    if (error) {
-        juno60vcf_deinit(csound, p);
-        return csound->InitError(csound, "juno60vcf: SRC priming: %s",
-                                 src_strerror(error));
-    }
-    return OK;
-}
-
-static int32_t convert(CSOUND *csound, JUNO60VCF *p, SRC_STATE *converter,
-                       const cs_float *in, cs_float *out, long in_frames,
-                       long out_frames, int channels, cs_double ratio)
-{
-    SRC_DATA data = {0};
-    for (long i = 0; i < in_frames*channels; ++i)
-        p->src_input[i] = (float)in[i];
-    data.data_in = p->src_input;
-    data.data_out = p->src_output;
-    data.input_frames = in_frames;
-    data.output_frames = out_frames;
-    data.src_ratio = ratio;
-    int error = src_process(converter, &data);
-    if (error)
-        return csound->PerfError(csound, &p->h, "juno60vcf: SRC: %s",
-                                 src_strerror(error));
-    if (data.input_frames_used != in_frames || data.output_frames_gen != out_frames)
-        return csound->PerfError(csound, &p->h, "juno60vcf: incomplete SRC block");
-    for (long i = 0; i < out_frames*channels; ++i)
-        out[i] = (cs_float)p->src_output[i];
     return OK;
 }
 
 static int32_t juno60vcf_perf(CSOUND *csound, JUNO60VCF *p)
 {
+    (void)csound;
     uint32_t n = GetLocalKsmps(&p->h);
     uint32_t offset = GetKsmpsOffset(&p->h), end = n - GetEarlySmps(&p->h);
     cs_float *args[] = {p->cutoff, p->resonance, p->drive};
@@ -238,35 +263,36 @@ static int32_t juno60vcf_perf(CSOUND *csound, JUNO60VCF *p)
                 : p->control[i] ? p->previous[i] + steps[i]*(frame + 1) : *args[i];
             if (!isfinite(controls[i])) controls[i] = 0.0;
         }
-        cs_double in = frame >= offset && frame < end ? p->in[frame] : 0.0;
+        if (frame < offset || frame >= end) {
+            p->out[frame] = 0;
+            continue;
+        }
+        cs_double in = p->in[frame];
         if (!isfinite(in)) in = 0.0;
+        cs_double c0 = controls[0], c1 = controls[1], c2 = controls[2];
         if (p->factor == 1) {
-            /* At 1x, do not advance state outside the active sample range. */
-            p->out[frame] = frame >= offset && frame < end
-                ? (cs_float)filter_sample(p, in, controls[0], controls[1], controls[2])
-                : 0;
+            p->out[frame] = (cs_float)filter_sample(p, in, c0, c1, c2);
+        } else if (p->factor == 2) {
+            cs_double u0, u1;
+            hb1_upsample(p->up1_state, in, &u0, &u1);
+            cs_double y0 = filter_sample(p, u0, c0, c1, c2);
+            cs_double y1 = filter_sample(p, u1, c0, c1, c2);
+            p->out[frame] = (cs_float)hb1_downsample_even(p->down1_even, p->down1_odd, y0, y1);
         } else {
-            p->input[4*frame] = (cs_float)in;
-            for (int i = 0; i < 3; ++i)
-                p->input[4*frame + i + 1] = (cs_float)controls[i];
+            cs_double u0, u1, w00, w01, w10, w11;
+            hb1_upsample(p->up1_state, in, &u0, &u1);
+            hb2_upsample(p->up2_state, u0, &w00, &w01);
+            hb2_upsample(p->up2_state, u1, &w10, &w11);
+            cs_double f00 = filter_sample(p, w00, c0, c1, c2);
+            cs_double f01 = filter_sample(p, w01, c0, c1, c2);
+            cs_double f10 = filter_sample(p, w10, c0, c1, c2);
+            cs_double f11 = filter_sample(p, w11, c0, c1, c2);
+            cs_double y0 = hb2_downsample_even(p->down2_even, p->down2_odd, f00, f01);
+            cs_double y1 = hb2_downsample_even(p->down2_even, p->down2_odd, f10, f11);
+            p->out[frame] = (cs_float)hb1_downsample_odd(p->down1_even, p->down1_odd, y0, y1);
         }
     }
     for (int i = 0; i < 3; ++i) p->previous[i] = *args[i];
-    if (p->factor != 1) {
-        long high_frames = (long)n * p->factor;
-        int32_t error = convert(csound, p, p->up, p->input, p->upsampled,
-                                n, high_frames, 4, p->factor);
-        if (error) return error;
-        for (long frame = 0; frame < high_frames; ++frame) {
-            const cs_float *x = p->upsampled + 4*frame;
-            p->filtered[frame] = (cs_float)filter_sample(p, x[0], x[1], x[2], x[3]);
-        }
-        error = convert(csound, p, p->down, p->filtered, p->output,
-                        high_frames, n, 1, 1.0/p->factor);
-        if (error) return error;
-        for (uint32_t frame = 0; frame < n; ++frame)
-            p->out[frame] = frame >= offset && frame < end ? p->output[frame] : 0;
-    }
     /* Prevent denormal slowdowns after notes decay to inaudible levels. */
     for (int stage = 0; stage < 4; ++stage)
         if (fabs(p->z[stage]) < 1e-30) p->z[stage] = 0.0;
@@ -276,7 +302,7 @@ static int32_t juno60vcf_perf(CSOUND *csound, JUNO60VCF *p)
 static OENTRY localops[] = {
     {.opname = "juno60vcf", .dsblksiz = sizeof(JUNO60VCF),
      .outypes = "a", .intypes = "axxxpop", .init = (SUBR)juno60vcf_init,
-     .perf = (SUBR)juno60vcf_perf, .deinit = (SUBR)juno60vcf_deinit}
+     .perf = (SUBR)juno60vcf_perf}
 };
 
 LINKAGE
