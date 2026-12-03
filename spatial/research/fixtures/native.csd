@@ -15,6 +15,7 @@
 ;   Diffuse and specular Ambisonic reflections also accumulate in gaAmbi.
 ;   Instrument 30000 projects each native wet tap at its own template direction.
 ;   VBAP and the mono reverb send use dedicated audio arrays.
+;   Fixed speaker and binaural projections use decoder gain matrices.
 ; ============================================================================
 
 ;
@@ -5457,23 +5458,36 @@ Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff6, idamp, ilfboost, iwall6, 6
 
 
 	endop
-	opcode Stereo_Decode,aa,aa
+; Gain rows follow the original speaker order. Columns follow each decoder's FuMa inputs.
+opcode Decode_Matrix, a[], a[]i[]
+  aInput[], iCoefficients[] xin
+  iColumns lenarray aInput
+  iRows = lenarray(iCoefficients) / iColumns
+  iMatrix[][] init iRows, iColumns
+  iRow = 0
+  while iRow < iRows do
+    iColumn = 0
+    while iColumn < iColumns do
+      iMatrix[iRow][iColumn] = iCoefficients[iRow * iColumns + iColumn]
+      iColumn += 1
+    od
+    iRow += 1
+  od
+  aOutput[] init iRows
+  clear aOutput
+  spatial_matrix_mix aOutput, aInput, iMatrix
+  xout aOutput
+endop
 
-
-aw,  ay		xin				;input
-
-
-
-;Rig `Controlled Opposites' Decode Matrix (second Order)
-;		w	x	y	z	r	s	t	u	v
-; Speaker1	<0.0000,1.0000,0.0000>
-achnl1 	sum 	aw * 0.7071,	ay *  0.5000
-; Speaker2	<0.0000,-1.0000,0.0000>
-achnl2 	sum	aw * 0.7071,	ay * -0.5000
-		
-		xout	 	achnl1, achnl2	; output
-
-	endop
+opcode Stereo_Decode,aa,aa
+  aw, ay xin
+  aInput[] fillarray aw, ay
+  iGains[] fillarray  \
+    0.7071, 0.5000, \
+    0.7071, -0.5000
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1]
+endop
 	opcode UHJ_Decode,aa,aaa
 
 
@@ -5495,137 +5509,45 @@ achnl2		= 0.0928 * ajx1 - 0.255 * ajx0  + 0.4699 * ajw1 + 0.171 * ajw0 - 0.3277 
 
 
 	endop
-	opcode Binaural_Decode_2nd_order,aa,aaaaaaaaak
+; Project the 12 virtual speakers before their per-ear HRTFs and delays.
+opcode Binaural_Speakers_2nd_order,aaaaaaaaaaaa,aaaaaaaaak
+  aw, ax, ay, az, ar, as, at, au, av, krelcoef xin
+  aInput[] fillarray aw, ax, ay, az, ar, as, at, au, av
+  iCO[] fillarray  \
+    0.1179, 0, 0, 0.1316, 0.0491, 0, 0, 0, 0, \
+    0.1179, 0, 0, -0.1316, 0.0491, 0, 0, 0, 0, \
+    0.1179, 0.0952, 0.0692, 0.0589, -0.0098, 0.0238, 0.0173, 0.0091, 0.0280, \
+    0.1179, -0.0952, -0.0692, -0.0589, -0.0098, 0.0238, 0.0173, 0.0091, 0.0280, \
+    0.1179, 0.0952, -0.0692, 0.0589, -0.0098, 0.0238, -0.0173, 0.0091, -0.0280, \
+    0.1179, -0.0952, 0.0692, -0.0589, -0.0098, 0.0238, -0.0173, 0.0091, -0.0280, \
+    0.1179, -0.0364, 0.1119, 0.0589, -0.0098, -0.0091, 0.0280, -0.0238, -0.0173, \
+    0.1179, 0.0364, -0.1119, -0.0589, -0.0098, -0.0091, 0.0280, -0.0238, -0.0173, \
+    0.1179, -0.0364, -0.1119, 0.0589, -0.0098, -0.0091, -0.0280, -0.0238, 0.0173, \
+    0.1179, 0.0364, 0.1119, -0.0589, -0.0098, -0.0091, -0.0280, -0.0238, 0.0173, \
+    0.1179, -0.1177, 0, 0.0589, -0.0098, -0.0295, 0, 0.0295, 0, \
+    0.1179, 0.1177, 0, -0.0589, -0.0098, -0.0295, 0, 0.0295, 0
+  iSH[] fillarray  \
+    0.1179, 0, 0, 0.2500, 0.4167, 0, 0, 0, 0, \
+    0.1179, 0, 0, -0.2500, 0.4167, 0, 0, 0, 0, \
+    0.1179, 0.1809, 0.1314, 0.1118, -0.0833, 0.2023, 0.1469, 0.0773, 0.2378, \
+    0.1179, -0.1809, -0.1314, -0.1118, -0.0833, 0.2023, 0.1469, 0.0773, 0.2378, \
+    0.1179, 0.1809, -0.1314, 0.1118, -0.0833, 0.2023, -0.1469, 0.0773, -0.2378, \
+    0.1179, -0.1809, 0.1314, -0.1118, -0.0833, 0.2023, -0.1469, 0.0773, -0.2378, \
+    0.1179, -0.0691, 0.2127, 0.1118, -0.0833, -0.0773, 0.2378, -0.2023, -0.1469, \
+    0.1179, 0.0691, -0.2127, -0.1118, -0.0833, -0.0773, 0.2378, -0.2023, -0.1469, \
+    0.1179, -0.0691, -0.2127, 0.1118, -0.0833, -0.0773, -0.2378, -0.2023, 0.1469, \
+    0.1179, 0.0691, 0.2127, -0.1118, -0.0833, -0.0773, -0.2378, -0.2023, 0.1469, \
+    0.1179, -0.2236, 0, 0.1118, -0.0833, -0.2500, 0, 0.2500, 0, \
+    0.1179, 0.2236, 0, -0.1118, -0.0833, -0.2500, 0, 0.2500, 0
+  aCO[] Decode_Matrix aInput, iCO
+  aSH[] Decode_Matrix aInput, iSH
+  aSpeakers[] = aCO * krelcoef + aSH * (1 - krelcoef)
+  xout aSpeakers[0], aSpeakers[1], aSpeakers[2], aSpeakers[3], aSpeakers[4], aSpeakers[5], aSpeakers[6], aSpeakers[7], aSpeakers[8], aSpeakers[9], aSpeakers[10], aSpeakers[11]
+endop
 
-
-aw, ax, ay, az, ar, as, at, au, av, krelcoef	xin
-        
-
-; decode 2ns order ambisonic for 12 channel dodecahedron1 loudspeaker setup
-
-
-
-
-
-
-;	************************************************************************************************************
-;     dodecahedron1 to binaural		;Rig `Controlled Opposites' Decode Matrix (Second Order) to binaural
-;	************************************************************************************************************
-
-
-;This rig configuration produces an 'in-phase' response and each speaker will have only a single maximum given a moving virtual sound source. 
-  
- 
-  
-;			w		x		y		z		r		s		t		u		v
-
-; Speaker 1	<0.0000,0.0000,1.0000> centre top
-achnl_co_1	sum	aw * 0.1179,					az * 0.1316,	ar * 0.0491
-                                                                  
-; Speaker 2	<0.0000,0.0000,-1.0000> centre bottom
-achnl_co_2	sum	aw * 0.1179,					az * -0.1316,	ar * 0.0491
-
-; Speaker 3	<0.7236,0.5257,0.4472>
-achnl_co_3	sum	aw * 0.1179,	ax * 0.0952,	ay * 0.0692,	az * 0.0589,	ar * -0.0098,	as * 0.0238,	at * 0.0173,	au * 0.0091,	av * 0.0280
-
-; Speaker 4	<-0.7236,-0.5257,-0.4472>
-achnl_co_4	sum	aw * 0.1179,	ax * -0.0952,	ay * -0.0692,	az * -0.0589,	ar * -0.0098,	as * 0.0238,	at * 0.0173,	au * 0.0091,	av * 0.0280
- 
-; Speaker 5	<0.7236,-0.5257,0.4472>
-achnl_co_5 	sum	aw * 0.1179,	ax * 0.0952,	ay * -0.0692,	az * 0.0589,	ar * -0.0098,	as * 0.0238,	at * -0.0173,	au * 0.0091,	av * -0.0280
-
-; Speaker 6	<-0.7236,0.5257,-0.4472>
-achnl_co_6	sum	aw * 0.1179,	ax * -0.0952,	ay * 0.0692,	az * -0.0589,	ar * -0.0098,	as * 0.0238,	at * -0.0173,	au * 0.0091,	av * -0.0280
-
-; Speaker 7	<-0.2764,0.8507,0.4472>
-achnl_co_7	sum	aw * 0.1179,	ax * -0.0364,	ay * 0.1119,	az * 0.0589,	ar * -0.0098,	as * -0.0091,	at * 0.0280,	au * -0.0238,	av * -0.0173
-
-; Speaker 8	<0.2764,-0.8507,-0.4472>
-achnl_co_8	sum	aw * 0.1179,	ax * 0.0364,	ay * -0.1119,	az * -0.0589,	ar * -0.0098,	as * -0.0091,	at * 0.0280,	au * -0.0238,	av * -0.0173
-
-; Speaker 9	<-0.2764,-0.8507,0.4472>
-achnl_co_9	sum	aw * 0.1179,	ax * -0.0364,	ay * -0.1119,	az * 0.0589,	ar * -0.0098,	as * -0.0091,	at * -0.0280,	au * -0.0238,	av * 0.0173
-
-; Speaker 10	<0.2764,0.8507,-0.4472>
-achnl_co_10	sum	aw * 0.1179,	ax * 0.0364,	ay * 0.1119,	az * -0.0589,	ar * -0.0098,	as * -0.0091,	at * -0.0280,	au * -0.0238,	av * 0.0173
-
-; Speaker 11	<-0.8944,0.0000,0.4472>
-achnl_co_11	sum	aw * 0.1179,	ax * -0.1177,			az * 0.0589,	ar * -0.0098,	as * -0.0295,			au * 0.0295
-
-; Speaker 12	<0.8944,0.0000,-0.4472>
-achnl_co_12	sum	aw * 0.1179,	ax * 0.1177,			az * -0.0589,	ar * -0.0098,	as * -0.0295,			au * 0.0295
-
-
-
-
-
-
-
-; Rig Decode Matrix to Reproduce Spherical Harmonics (Second Order)
-; This rig configuration produces a strict idealised response that satisfies the Ambisonic matching equations. Generally this type of configuration produces a relatively small stable listening area.
-
-;			w		x		y		z		r		s		t		u		v
-
-; Speaker 1	<0.0000,0.0000,1.0000> centre top
-achnl_sh_1	sum	aw * 0.1179,					az * 0.2500,	ar * 0.4167
-
-; Speaker 2	<0.0000,0.0000,-1.0000> centre bottom
-achnl_sh_2	sum	aw * 0.1179,					az * -0.2500,	ar * 0.4167
-
-; Speaker 3	<0.7236,0.5257,0.4472>
-achnl_sh_3	sum	aw * 0.1179,	ax * 0.1809,	ay * 0.1314,	az * 0.1118,	ar * -0.0833,	as * 0.2023,	at * 0.1469,	au * 0.0773,	av * 0.2378
-
-; Speaker 4	<-0.7236,-0.5257,-0.4472>
-achnl_sh_4	sum	aw * 0.1179,	ax * -0.1809,	ay * -0.1314,	az * -0.1118,	ar * -0.0833,	as * 0.2023,	at * 0.1469,	au * 0.0773,	av * 0.2378
-
-; Speaker 5	<0.7236,-0.5257,0.4472>
-achnl_sh_5 	sum	aw * 0.1179,	ax * 0.1809,	ay * -0.1314,	az * 0.1118,	ar * -0.0833,	as * 0.2023,	at * -0.1469,	au * 0.0773,	av * -0.2378
-
-; Speaker 6	<-0.7236,0.5257,-0.4472>
-achnl_sh_6	sum	aw * 0.1179,	ax * -0.1809,	ay * 0.1314,	az * -0.1118,	ar * -0.0833,	as * 0.2023,	at * -0.1469,	au * 0.0773,	av * -0.2378
-
-; Speaker 7	<-0.2764,0.8507,0.4472>
-achnl_sh_7	sum	aw * 0.1179,	ax * -0.0691,	ay * 0.2127,	az * 0.1118,	ar * -0.0833,	as * -0.0773,	at * 0.2378,	au * -0.2023,	av * -0.1469
-
-; Speaker 8	<0.2764,-0.8507,-0.4472>
-achnl_sh_8	sum	aw * 0.1179,	ax * 0.0691,	ay * -0.2127,	az * -0.1118,	ar * -0.0833,	as * -0.0773,	at * 0.2378,	au * -0.2023,	av * -0.1469
-
-; Speaker 9	<-0.2764,-0.8507,0.4472>
-achnl_sh_9	sum	aw * 0.1179,	ax * -0.0691,	ay * -0.2127,	az * 0.1118,	ar * -0.0833,	as * -0.0773,	at * -0.2378,	au * -0.2023,	av * 0.1469
-
-; Speaker 10	<0.2764,0.8507,-0.4472>
-achnl_sh_10	sum	aw * 0.1179,	ax * 0.0691,	ay * 0.2127,	az * -0.1118,	ar * -0.0833,	as * -0.0773,	at * -0.2378,	au * -0.2023,	av * 0.1469
-
-; Speaker 11	<-0.8944,0.0000,0.4472>
-achnl_sh_11	sum	aw * 0.1179,	ax * -0.2236,			az * 0.1118,	ar * -0.0833,	as * -0.2500,			au * 0.2500
-
-; Speaker 12	<0.8944,0.0000,-0.4472>
-achnl_sh_12	sum	aw * 0.1179,	ax * 0.2236,			az * -0.1118,	ar * -0.0833,	as * -0.2500,			au * 0.2500
-
-
-
-
-
-
-
-achnl_1		=		achnl_co_1 * krelcoef	+ achnl_sh_1 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_2		=		achnl_co_2 * krelcoef	+ achnl_sh_2 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_3		=		achnl_co_3 * krelcoef	+ achnl_sh_3 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_4		=		achnl_co_4 * krelcoef	+ achnl_sh_4 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_5		=		achnl_co_5 * krelcoef	+ achnl_sh_5 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_6		=		achnl_co_6 * krelcoef	+ achnl_sh_6 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_7		=		achnl_co_7 * krelcoef	+ achnl_sh_7 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_8		=		achnl_co_8 * krelcoef	+ achnl_sh_8 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_9		=		achnl_co_9 * krelcoef	+ achnl_sh_9 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_10	=		achnl_co_10 * krelcoef	+ achnl_sh_10 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_11	=		achnl_co_11 * krelcoef	+ achnl_sh_11 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-achnl_12	=		achnl_co_12 * krelcoef	+ achnl_sh_12 * (1 - krelcoef)		; ratio between controlled opposites and spherical harmonic coefficients
-
-
-
-
-
-
+opcode Binaural_Decode_2nd_order,aa,aaaaaaaaak
+  aw, ax, ay, az, ar, as, at, au, av, krelcoef xin
+  achnl_1, achnl_2, achnl_3, achnl_4, achnl_5, achnl_6, achnl_7, achnl_8, achnl_9, achnl_10, achnl_11, achnl_12 Binaural_Speakers_2nd_order aw, ax, ay, az, ar, as, at, au, av, krelcoef
 if sr != 44100		goto	sr48000						; skip to different sr 
 
 ; Processing with Head Related Transfer Function
@@ -5737,6 +5659,23 @@ aleft		sum		aleft_1, aleft_2, aleft_3, aleft_4, aleft_5, aleft_6, aleft_7, aleft
 
 
 	endop
+; Shared bformdec1 mode 4 coefficients for FuMa W, X, Y, U, V, P, Q.
+opcode Octagon1_Decode_3rd_order,aaaaaaaa,aaaaaaaaaaaaaaaa
+  aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq xin
+  aInput[] fillarray aw, ax, ay, au, av, ap, aq
+  iGains[] fillarray  \
+    0.176777, 0.173227, 0.071753, 0.053033, 0.053033, 0.004784, 0.011548, \
+    0.176777, 0.071753, 0.173227, -0.053033, 0.053033, -0.011548, -0.004784, \
+    0.176777, -0.071753, 0.173227, -0.053033, -0.053033, 0.004784, -0.011548, \
+    0.176777, -0.173227, 0.071753, 0.053033, -0.053033, -0.011548, 0.004784, \
+    0.176777, -0.173227, -0.071753, 0.053033, 0.053033, -0.004784, -0.011548, \
+    0.176777, -0.071753, -0.173227, -0.053033, 0.053033, 0.011548, 0.004784, \
+    0.176777, 0.071753, -0.173227, -0.053033, -0.053033, -0.004784, 0.011548, \
+    0.176777, 0.173227, -0.071753, 0.053033, -0.053033, 0.011548, -0.004784
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1], aOutput[2], aOutput[3], aOutput[4], aOutput[5], aOutput[6], aOutput[7]
+endop
+
 	opcode Binaural_Decode_3rd_order,aa,aaaaaaaaaaaaaaaa
 
 
@@ -5744,7 +5683,7 @@ aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq xin
         
 
 ; decode B format for 8 channel circle loudspeaker setup
-a1, a2, a3, a4, a5, a6, a7, a8 bformdec1 4, aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq
+a1, a2, a3, a4, a5, a6, a7, a8 Octagon1_Decode_3rd_order aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq
 
 ;FFL(22.5),FLL(67.5),BLL(112.5),BBL(157.5),BBR(-157.5),BRR(-112.5),FRR(-67.5),FFR(-22.5)
        
@@ -5828,203 +5767,77 @@ ar_8 		delay		ar_8, 0.00008011
        		xout aleft, aright		; write binaural audio out
 
 	endop
-	opcode Square_Decode_2nd_order_CO,aaaa,aaaa
-
-
-
-
-
-
-aw, ax, ay, av	xin							; input
-
-
-
-;			w		x		y		z		r		s		t		u		v
-
-
-; Speaker1<0.7071,0.7071,0.0000>  left front
-achnl_1 	sum	aw *0.3536,	ax *0.2434,	ay * 0.2434, 											av * 0.0964
-; Speaker2<0.7071,-0.7071,0.0000>  right front
-achnl_2 	sum	aw *0.3536,	ax *0.2434,	ay * -0.2434,											av * -0.0964
-; Speaker3<-0.7071,-0.7071,0.0000>  right back
-achnl_3 	sum	aw *0.3536,	ax *-0.2434,	ay * -0.2434,											av * 0.0964
-; Speaker4 <-0.7071,0.7071,0.0000>  left back
-achnl_4 	sum	aw *0.3536,	ax *-0.2434, 	ay * 0.2434,											av * -0.0964
-
-
-
-
-		xout	 	achnl_1, achnl_2, achnl_3, achnl_4		; output
-
-
-
-
-	endop
-	opcode Cube_Decode_2nd_order_CO,aaaaaaaa,aaaaaaa
-
-
-; 8chnl  decode (cube),2nd  order (second order controlled opposites), Furse-Malham Set Of  Equations
-
-
-aw, ax, ay, az, as, at, av	xin												; input
-
-;  Rig `Controlled Opposites' Decode Matrix (Second Order)
-
-;			w		x		y		z		r		s		t		u		v
-  
-; Speaker1	<0.5774,0.5774,-0.5774>  	front left lower
-achnl_co_1 	sum	aw  * 0.1768,	ax * 0.114,	ay * 0.114,	az * -0.114,			as * -0.0369,	at * -0.0369,			av * 0.0369	
-
-; Speaker2	<0.5774,-0.5774,-0.5774>	front right lower
-achnl_co_2 	sum	aw  * 0.1768,	ax * 0.114,	ay * -0.114,	az * -0.114,			as * -0.0369,	at * 0.0369,			av * -0.0369
-
-; Speaker3	<-0.5774,-0.5774,-0.5774>	back right lower
-achnl_co_3 	sum	aw  * 0.1768,	ax * -0.114,	ay * -0.114,	az * -0.114,			as * 0.0369,	at * 0.0369,			av * 0.0369
-
-; Speaker4	<-0.5774,0.5774,-0.5774>	back left lower
-achnl_co_4 	sum	aw  * 0.1768,	ax * -0.114,	ay * 0.114,	az * -0.114,			as * 0.0369,	at * -0.0369,			av * -0.0369
- 
-; Speaker5	<0.5774,0.5774,0.5774>		front left upper
-achnl_co_5 	sum	aw  * 0.1768,	ax * 0.114,	ay * 0.114,	az * 0.114,			as * 0.0369,	at * 0.0369,			av * 0.0369
-
-; Speaker6	<0.5774,-0.5774,0.5774>		front right upper
-achnl_co_6 	sum	aw  * 0.1768,	ax * 0.114,	ay * -0.114,	az * 0.114,			as * 0.0369,	at * -0.0369,			av * -0.0369
-
-; Speaker7	<-0.5774,-0.5774,0.5774>	back  right upper
-achnl_co_7 	sum	aw  * 0.1768,	ax * -0.114,	ay * -0.114,	az * 0.114,			as * -0.0369,	at * -0.0369,			av * 0.0369
-
-; Speaker8	<-0.5774,0.5774,0.5774>		back left upper
-achnl_co_8 	sum	aw  * 0.1768,	ax * -0.114,	ay * 0.114,	az * 0.114,			as * -0.0369,	at * 0.0369,			av * -0.0369
-	
-
-
-		xout	 	achnl_co_1, achnl_co_2, achnl_co_3, achnl_co_4, achnl_co_5, achnl_co_6, achnl_co_7, achnl_co_8		; output
-
-	endop
-	opcode Cube_Decode_2nd_order_SH,aaaaaaaa,aaaaaaa
-
-
-; 8chnl  decode (cube),2nd  order (second order spherical harmonics), Furse-Malham Set Of  Equations
-
-; Rig Decode Matrix to Reproduce Spherical Harmonics (Second Order)
-; This rig configuration produces a strict idealised response that satisfies the Ambisonic matching equations. Generally this type of configuration produces a relatively small stable listening area.
-
-
-aw, ax, ay, az, as, at, av	xin		
-
-;			w		x		y		z		r		s		t		u		v
-	
-; Speaker1	<0.5774,0.5774,-0.5774>  	front left lower
-achnl_sh_1 	sum	aw  * 0.1768,	ax * 0.2165,	ay * 0.2165,	az * -0.2165,			as * -0.1875,	at * -0.1875,			av * 0.1875
-
-; Speaker2	<0.5774,-0.5774,-0.5774>	front right lower
-achnl_sh_2 	sum	aw  * 0.1768,	ax * 0.2165,	ay * -0.2165,	az * -0.2165,			as * -0.1875,	at * 0.1875,			av * -0.1875
-
-; Speaker3	<-0.5774,-0.5774,-0.5774>	back right lower
-achnl_sh_3 	sum	aw  * 0.1768,	ax * -0.2165,	ay * -0.2165,	az * -0.2165,			as * 0.1875,	at * 0.1875,			av * 0.1875
-
-; Speaker4	<-0.5774,0.5774,-0.5774>	back left lower
-achnl_sh_4 	sum	aw  * 0.1768,	ax * -0.2165,	ay * 0.2165,	az * -0.2165,			as * 0.1875,	at * -0.1875,			av * -0.1875
- 
-; Speaker5	<0.5774,0.5774,0.5774>		front left upper
-achnl_sh_5 	sum	aw  * 0.1768,	ax * 0.2165,	ay * 0.2165,	az * 0.2165,			as * 0.1875,	at * 0.1875,			av * 0.1875
-
-; Speaker6	<0.5774,-0.5774,0.5774>		front right upper
-achnl_sh_6 	sum	aw  * 0.1768,	ax * 0.2165,	ay * -0.2165,	az * 0.2165,			as * 0.1875,	at * -0.1875,			av * -0.1875
-
-; Speaker7	<-0.5774,-0.5774,0.5774>	back  right upper
-achnl_sh_7 	sum	aw  * 0.1768,	ax * -0.2165,	ay * -0.2165,	az * 0.2165,			as * -0.1875,	at * -0.1875,			av * 0.1875
-
-; Speaker8	<-0.5774,0.5774,0.5774>		back left upper
-achnl_sh_8 	sum	aw  * 0.1768,	ax * -0.2165,	ay * 0.2165,	az * 0.2165,			as * -0.1875,	at * 0.1875,			av * -0.1875
-
-
-		xout	 	achnl_sh_1, achnl_sh_2, achnl_sh_3, achnl_sh_4, achnl_sh_5, achnl_sh_6, achnl_sh_7, achnl_sh_8		; output
-
-	endop
-	opcode Octagon1_Decode_2nd_order_CO,aaaaaaaa,aaaaa
-
-
-
-aw, ax, ay, au, av	xin												; input
-
-;			w		x		y		z		r		s		t		u		v
-
-; Speaker 1	<0.9239,0.3827,0.0000> front front left
- achnl_co_1 	sum	aw * 0.1768,	ax * 0.1591,	ay * 0.0659,									au * 0.0342,	av * 0.0342
-
-; Speaker 2	<0.3827,0.9239,0.0000> front left left
- achnl_co_2 	sum	aw * 0.1768,	ax * 0.0659,	ay * 0.1591,									au * -0.0342,	av * 0.0342
-
-; Speaker 3	<-0.3827,0.9239,0.0000> back left left
- achnl_co_3	sum	aw * 0.1768,	ax * -0.0659,	ay * 0.1591,									au * -0.0342,	av * -0.0342
-	
-; Speaker 4	<-0.9239,0.3827,0.0000> back back left
- achnl_co_4 	sum	aw * 0.1768,	ax * -0.1591,	ay * 0.0659,									au * 0.0342,	av * -0.0342
-
-; Speaker 5 	<-0.9239,-0.3827,0.0000> back back right
- achnl_co_5	sum	aw * 0.1768,	ax * -0.1591,	ay * -0.0659,									au * 0.0342,	av * 0.0342
-
-; Speaker 6 	<-0.3827,-0.9239,0.0000> back right right
- achnl_co_6	sum	aw * 0.1768,	ax * -0.0659,	ay * -0.1591,									au * -0.0342,	av * 0.0342
-
-; Speaker 7 	<0.3827,-0.9239,0.0000> front right right
- achnl_co_7	sum	aw * 0.1768,	ax * 0.0659,	ay * -0.1591,									au * -0.0342,	av * -0.0342
-
-; Speaker 8 	<0.9239,-0.3827,0.0000> front front right
- achnl_co_8 	sum	aw * 0.1768,	ax * 0.1591,	ay * -0.0659,									au * 0.0342,	av * -0.0342
-
-		xout	 	achnl_co_1, achnl_co_2, achnl_co_3, achnl_co_4, achnl_co_5, achnl_co_6, achnl_co_7, achnl_co_8		; output
-
-	endop
-	opcode Octagon1_Decode_2nd_order_SH,aaaaaaaa,aaaaa
-
-
-aw, ax, ay, au, av	xin												; input
-
-
-;			w		x		y		z		r		s		t		u		v
-
-; Speaker 1	<0.9239,0.3827,0.0000> front front left
- achnl_sh_1 	sum	aw * 0.1768,	ax * 0.2310,	ay * 0.0957,									au * 0.1768,	av * 0.1768
-
-; Speaker 2	<0.3827,0.9239,0.0000> front left left
- achnl_sh_2 	sum	aw * 0.1768,	ax * 0.0957,	ay * 0.2310,									au * -0.1768,	av * 0.1768
-
-; Speaker 3	<-0.3827,0.9239,0.0000> back left left
- achnl_sh_3	sum	aw * 0.1768,	ax * -0.0957,	ay * 0.2310,									au * -0.1768,	av * -0.1768
-
-; Speaker 4	<-0.9239,0.3827,0.0000> back back left
- achnl_sh_4 	sum	aw * 0.1768,	ax * -0.2310,	ay * 0.0957,									au * 0.1768,	av * -0.1768
-
-; Speaker 5 	<-0.9239,-0.3827,0.0000> back back right
- achnl_sh_5	sum	aw * 0.1768,	ax * -0.2310,	ay * -0.0957,									au * 0.1768,	av * 0.1768
-
-; Speaker 6 	<-0.3827,-0.9239,0.0000> back right right
- achnl_sh_6	sum	aw * 0.1768,	ax * -0.0957,	ay * -0.2310,									au * -0.1768,	av * 0.1768
-
-; Speaker 7 	<0.3827,-0.9239,0.0000> front right right
- achnl_sh_7	sum	aw * 0.1768,	ax * 0.0957,	ay * -0.2310,									au * -0.1768,	av * -0.1768
-
-; Speaker 8 	<0.9239,-0.3827,0.0000> front front right
- achnl_sh_8 	sum	aw * 0.1768,	ax * 0.2310,	ay * -0.0957,									au * 0.1768,	av * -0.1768
-
-		xout	 	achnl_sh_1, achnl_sh_2, achnl_sh_3, achnl_sh_4, achnl_sh_5, achnl_sh_6, achnl_sh_7, achnl_sh_8		; output
-
-	endop
-	opcode Octagon1_Decode_3rd_order,aaaaaaaa,aaaaaaaaaaaaaaaa
-
-
-
-aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq		xin						; input
-
-
-achnl_1, achnl_2, achnl_3, achnl_4, achnl_5, achnl_6, achnl_7, achnl_8 	bformdec1 	4, aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq
-
-
-	xout	 	achnl_1, achnl_2, achnl_3, achnl_4, achnl_5, achnl_6, achnl_7, achnl_8				; output
-
-	endop
+opcode Square_Decode_2nd_order_CO,aaaa,aaaa
+  aw, ax, ay, av xin
+  aInput[] fillarray aw, ax, ay, av
+  iGains[] fillarray  \
+    0.3536, 0.2434, 0.2434, 0.0964, \
+    0.3536, 0.2434, -0.2434, -0.0964, \
+    0.3536, -0.2434, -0.2434, 0.0964, \
+    0.3536, -0.2434, 0.2434, -0.0964
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1], aOutput[2], aOutput[3]
+endop
+opcode Cube_Decode_2nd_order_CO,aaaaaaaa,aaaaaaa
+  aw, ax, ay, az, as, at, av xin
+  aInput[] fillarray aw, ax, ay, az, as, at, av
+  iGains[] fillarray  \
+    0.1768, 0.114, 0.114, -0.114, -0.0369, -0.0369, 0.0369, \
+    0.1768, 0.114, -0.114, -0.114, -0.0369, 0.0369, -0.0369, \
+    0.1768, -0.114, -0.114, -0.114, 0.0369, 0.0369, 0.0369, \
+    0.1768, -0.114, 0.114, -0.114, 0.0369, -0.0369, -0.0369, \
+    0.1768, 0.114, 0.114, 0.114, 0.0369, 0.0369, 0.0369, \
+    0.1768, 0.114, -0.114, 0.114, 0.0369, -0.0369, -0.0369, \
+    0.1768, -0.114, -0.114, 0.114, -0.0369, -0.0369, 0.0369, \
+    0.1768, -0.114, 0.114, 0.114, -0.0369, 0.0369, -0.0369
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1], aOutput[2], aOutput[3], aOutput[4], aOutput[5], aOutput[6], aOutput[7]
+endop
+opcode Cube_Decode_2nd_order_SH,aaaaaaaa,aaaaaaa
+  aw, ax, ay, az, as, at, av xin
+  aInput[] fillarray aw, ax, ay, az, as, at, av
+  iGains[] fillarray  \
+    0.1768, 0.2165, 0.2165, -0.2165, -0.1875, -0.1875, 0.1875, \
+    0.1768, 0.2165, -0.2165, -0.2165, -0.1875, 0.1875, -0.1875, \
+    0.1768, -0.2165, -0.2165, -0.2165, 0.1875, 0.1875, 0.1875, \
+    0.1768, -0.2165, 0.2165, -0.2165, 0.1875, -0.1875, -0.1875, \
+    0.1768, 0.2165, 0.2165, 0.2165, 0.1875, 0.1875, 0.1875, \
+    0.1768, 0.2165, -0.2165, 0.2165, 0.1875, -0.1875, -0.1875, \
+    0.1768, -0.2165, -0.2165, 0.2165, -0.1875, -0.1875, 0.1875, \
+    0.1768, -0.2165, 0.2165, 0.2165, -0.1875, 0.1875, -0.1875
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1], aOutput[2], aOutput[3], aOutput[4], aOutput[5], aOutput[6], aOutput[7]
+endop
+opcode Octagon1_Decode_2nd_order_CO,aaaaaaaa,aaaaa
+  aw, ax, ay, au, av xin
+  aInput[] fillarray aw, ax, ay, au, av
+  iGains[] fillarray  \
+    0.1768, 0.1591, 0.0659, 0.0342, 0.0342, \
+    0.1768, 0.0659, 0.1591, -0.0342, 0.0342, \
+    0.1768, -0.0659, 0.1591, -0.0342, -0.0342, \
+    0.1768, -0.1591, 0.0659, 0.0342, -0.0342, \
+    0.1768, -0.1591, -0.0659, 0.0342, 0.0342, \
+    0.1768, -0.0659, -0.1591, -0.0342, 0.0342, \
+    0.1768, 0.0659, -0.1591, -0.0342, -0.0342, \
+    0.1768, 0.1591, -0.0659, 0.0342, -0.0342
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1], aOutput[2], aOutput[3], aOutput[4], aOutput[5], aOutput[6], aOutput[7]
+endop
+opcode Octagon1_Decode_2nd_order_SH,aaaaaaaa,aaaaa
+  aw, ax, ay, au, av xin
+  aInput[] fillarray aw, ax, ay, au, av
+  iGains[] fillarray  \
+    0.1768, 0.2310, 0.0957, 0.1768, 0.1768, \
+    0.1768, 0.0957, 0.2310, -0.1768, 0.1768, \
+    0.1768, -0.0957, 0.2310, -0.1768, -0.1768, \
+    0.1768, -0.2310, 0.0957, 0.1768, -0.1768, \
+    0.1768, -0.2310, -0.0957, 0.1768, 0.1768, \
+    0.1768, -0.0957, -0.2310, -0.1768, 0.1768, \
+    0.1768, 0.0957, -0.2310, -0.1768, -0.1768, \
+    0.1768, 0.2310, -0.0957, 0.1768, -0.1768
+  aOutput[] Decode_Matrix aInput, iGains
+  xout aOutput[0], aOutput[1], aOutput[2], aOutput[3], aOutput[4], aOutput[5], aOutput[6], aOutput[7]
+endop
 
 
 	instr 1	;Frozen SoundObject Player Instrument

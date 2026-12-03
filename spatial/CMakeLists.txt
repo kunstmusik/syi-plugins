@@ -26,4 +26,7 @@ if(BUILD_TESTING)
   add_test(NAME spatial_reflections
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_reflections.py"
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
+  add_test(NAME spatial_decoders
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_decoders.py"
+            "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
 endif()

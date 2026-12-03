@@ -282,6 +282,23 @@ speakers, both file padding channels, and the mono send and stereo reverb
 tail. A separate check renders overlapping notes that start and stop inside
 an audio block.
 
+### Fixed decoder matrices
+
+Plain stereo, square, cube, and octagon use row-major gain tables with
+`spatial_matrix_mix`. Rows follow the original speaker order and columns
+follow each decoder's FuMa input order. The cube route uses its Controlled
+Opposites (CO) matrix. The second-order octagon and 12-speaker binaural
+projection retain the k-rate blend between CO and Spherical Harmonics (SH).
+`gkrelcoef=1` selects CO and `gkrelcoef=0` selects SH. The third-order
+octagon and binaural virtual ring share the `bformdec1` mode 4 coefficients.
+The binaural paths apply their HRTFs and per-ear delays after projection.
+
+The decoder suite excites each input separately and checks every output
+against the original UDO. It also exercises the live fixture routes with
+moving audio and checks the CO/SH blend at both endpoints and during a sweep.
+
+### Reverb projection and score assets
+
 In the original orchestra, all 22 reverb macro expansions share their
 i-rate coefficient variables. At performance time every tap uses the last
 point, straight down. The native fixture fixes this by assigning each tap its

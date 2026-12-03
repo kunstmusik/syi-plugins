@@ -48,7 +48,7 @@ gains against an unmodified baseline.
      against non-finite inputs, and flush denormals in recursive state.
 4. **Never break existing targets**: Always build and run all CTest suites
    (`juno60vcf`, `juno60vcf_research`, `spatial`, `spatial_reverb`,
-   `spatial_reflections`) after every change.
+   `spatial_reflections`, `spatial_decoders`) after every change.
 
 ---
 
@@ -71,6 +71,7 @@ spatial/
     check_spatial.py                 # Per-channel renders, full-score checks and benchmarks
     check_reverb.py                  # Wet tap impulses, directional projection and bus semantics
     check_reflections.py             # Static and moving parity, CPU and peak RSS benchmark
+    check_decoders.py                # Decoder basis signals and live speaker routes
   research/
     README.md                        # Research index
     ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
@@ -334,13 +335,17 @@ render matched the preceding native fixture sample for sample on the mono
 send, stereo output and all 18 VBAP speakers with one and four threads.
 [Routing tests](../tests/check_spatial.py)
 
-- **Replaces in `baseline.csd`**:
+The fixed speaker decoders and the virtual speaker projections for binaural
+decoding now use `spatial_matrix_mix`. The second-order octagon and
+12-speaker binaural paths retain the k-rate CO/SH mix. The cube's live
+route retains CO. The third-order octagon and binaural ring share a matrix.
+The per-channel tests compare basis signals and moving audio against the
+original decoder UDOs. [Decoder tests](../tests/check_decoders.py)
+
+- **Remaining in Phase 4**:
   - `XYZ_Conversion_k_time` (`L5209–5253`) & `XYZ_Conversion_i_time` (`L5254–5300`)
   - Distance conditioning / Doppler (`doppler`, 1024-pt `vdelayxw` when `gidoppler == 2`, `butterlp` + `balance2`)
   - `Ambix_to_FuMa_conversion` (`L5145–5179`)
-  - Fixed CO/SH matrix decoders (`Stereo_Decode`, `Square_Decode_2nd_order_CO`,
-    `Cube_Decode_2nd_order_CO/SH`, `Octagon1_Decode_2nd_order_CO/SH`, and the
-    12-speaker CO/SH matrix inside `Binaural_Decode_2nd_order`)
   - `instr 32000` per-channel `dcblock2` and `peak` blocks
 
 ### Out of Scope for `spatial` C Library (Tracked for Future Template Refactor)
@@ -377,5 +382,6 @@ Before closing any phase:
    ctest --test-dir build --output-on-failure
    ```
    Confirm zero compiler warnings, 100% CTest pass (`juno60vcf`,
-   `juno60vcf_research`, `spatial`, `spatial_reverb`, `spatial_reflections`),
+   `juno60vcf_research`, `spatial`, `spatial_reverb`, `spatial_reflections`,
+   `spatial_decoders`),
    and CSD-only spatial fixtures.
