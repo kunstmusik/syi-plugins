@@ -4,7 +4,8 @@ import argparse
 from pathlib import Path
 import tempfile
 
-from check_spatial import Csound, RATE, csd, time_renders
+from check_spatial import (FIXTURES, Csound, RATE, compare, csd, fixture_settings,
+                           make_score_assets, time_renders)
 
 
 DURATION = 2
@@ -54,11 +55,49 @@ def pitch_check(engine):
               flush=True)
 
 
+def full_score(engine):
+    make_score_assets(engine.directory)
+    port = (FIXTURES / "native.csd").read_text()
+    # Keep the same orchestra and UDO dispatch. Change only the two kernels.
+    replacements = {
+        "spatial_doppler aIn, kDistanceM, 0, 345, 6, iMaxHistory":
+            "doppler aIn, kDistanceM, 0, 345, 6",
+        "spatial_vdelayxw aIn, aDelay, 1, 1024": "vdelayxw aIn, aDelay, 1, 1024",
+    }
+    reference = port
+    for native, builtin in replacements.items():
+        assert reference.count(native) == 1, native
+        reference = reference.replace(native, builtin)
+
+    bypass = engine.audio(port)
+    for mode, name in ((1, "smoothed linear"), (2, "1024-point sinc")):
+        builtin, native = (fixture_settings(score, {"gidoppler": mode}) for score in (reference, port))
+        ref_one = engine.audio(builtin)
+        assert len(ref_one) == 2 * RATE * 16
+        assert max(abs(a - b) for a, b in zip(ref_one, bypass)) > 1e-3, name
+        for threads in (1, 4):
+            label = f"full score, {name}, threads={threads}"
+            ref = ref_one if threads == 1 else engine.audio(builtin, threads=threads)
+            actual = engine.audio(native, threads=threads)
+            error = compare(ref, actual, 2, 2e-8, label)
+            compare(ref_one, actual, 2, 2e-8, f"{label}, against one-thread reference")
+            print(f"PASS {label}, peak stereo error {error:.3g}", flush=True)
+            time_renders(engine, {"Csound opcode": (builtin, True), "spatial opcode": (native, True)},
+                         f"16-second full score with {name} Doppler", threads=threads, repeats=3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csound", nargs="?", default="csound")
+    parser.add_argument("--full-score", metavar="PLUGIN", type=Path,
+                        help="compare and time the full native fixture with a spatial plugin")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="spatial-doppler-") as tmp:
+        if args.full_score:
+            plugin = args.full_score.resolve()
+            assert plugin.is_file(), plugin
+            full_score(Csound(args.csound, plugin, Path(tmp)))
+            return
         engine = Csound(args.csound, None, Path(tmp))
         pitch_check(engine)
         paths = [(36, 12), (12, 36)] * (VOICES // 2)

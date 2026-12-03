@@ -68,13 +68,16 @@ spatial/
     matrix.c                         # Caller-supplied matrix projection into an audio bus
     reflections.c                    # Moving diffuse and specular shoebox reflections
     coordinates.c                    # Shared init- and control-rate Cartesian conversion
+    doppler.c                        # Smoothed linear Doppler with preallocated history
+    vdelay.c                         # Vectorized write-side variable delay
   tests/
     check_spatial.py                 # Per-channel renders, full-score checks and benchmarks
     check_reverb.py                  # Wet tap impulses, directional projection and bus semantics
     check_reflections.py             # Static and moving parity, CPU and peak RSS benchmark
     check_decoders.py                # Decoder basis signals and live speaker routes
     check_coordinates.py             # Axes, poles, wrap, input limits and fixture origin
-    profile_doppler.py               # Pitch and CPU for existing Doppler branches
+    check_doppler.py                 # Sample parity against the Csound opcodes
+    profile_doppler.py               # Reference pitch probes and full-score benchmark
   research/
     README.md                        # Research index
     ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
@@ -86,9 +89,9 @@ spatial/
 
 ### Module entry point
 
-The `OENTRY` table and `LINKAGE` live in `spatial.c`. The encoder and matrix
-builder share coefficient generation. The FDN and rectangular matrix
-mixer have separate implementations.
+The Csound module entry point and the shared `OENTRY` table live in
+`spatial.c`. The encoder and matrix builder share coefficient generation.
+The Doppler implementations register their own opcodes at module init.
 
 ### Build & Verify Commands
 From the repository root:
@@ -207,8 +210,8 @@ keeps two silent padding channels. The original ZAK routes remain in
 [the baseline](fixtures/baseline.csd).
 
 ### Source Organization & Opcode Naming
-- Keep `spatial/src/spatial.c` as the module entry point (`OENTRY localops[]` +
-  `LINKAGE`) and split implementations by domain as the library grows (e.g.,
+- Keep `spatial/src/spatial.c` as the module entry point and split
+  implementations by domain as the library grows (e.g.,
   `ambix.c`, `fdn_reverb.c`, `early_refl.c`, `coords.c`), adding them to
   `add_library(spatial MODULE ...)` in [spatial/CMakeLists.txt](../CMakeLists.txt).
 - Use the `spatial_` prefix for public opcodes.
@@ -357,8 +360,23 @@ The two existing Doppler paths produce the expected steady pitch at
 `vdelayxw` path used 1.363 seconds.
 [Profile and reproduction command](../README.md#doppler-profile)
 
+The quality comparison found a 0.80 dB carrier loss and a −28 dBc folded
+image on the 8 kHz test with `doppler`. The 1024-point path stayed flat in
+the tone probes and tracked fast trajectory changes more closely. It also
+showed pre-ringing on isolated full-band clicks. The paired audition
+includes both a plucked source and a bright pass-by.
+[Measurements and listening command](../README.md#doppler-quality-comparison)
+
+The native fixture uses `spatial_doppler` for the smoothed linear path
+and `spatial_vdelayxw` for the 1024-point path. The linear path keeps
+preallocated source and audio history. The sinc path vectorizes the
+existing write kernel. All 22 spatializers call a typed Csound 7 UDO
+that dispatches on the existing init-time setting.
+[Doppler interfaces](../README.md#doppler-opcodes)
+[Full-score parity and timing](../README.md#full-score-with-doppler-enabled)
+
 - **Remaining in Phase 4**:
-  - Distance conditioning / Doppler (`doppler`, 1024-pt `vdelayxw` when `gidoppler == 2`, `butterlp` + `balance2`)
+  - Distance conditioning (`butterlp` + `balance2`)
   - `Ambix_to_FuMa_conversion` (`L5145–5179`)
   - `instr 32000` per-channel `dcblock2` and `peak` blocks
 

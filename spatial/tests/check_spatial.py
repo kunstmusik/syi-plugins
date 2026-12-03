@@ -535,21 +535,23 @@ def benchmark_full_score(engine):
                  "16-second stock FuMa score")
 
 
-def time_renders(engine, cases, title):
+def time_renders(engine, cases, title, *, threads=1, repeats=None):
     modes = tuple(cases)
+    repeats = len(modes) if repeats is None else repeats
     wall = {mode: [] for mode in modes}
     cpu = {mode: [] for mode in modes}
-    for first in range(len(modes)):
+    for run in range(repeats):
+        first = run % len(modes)
         for mode in modes[first:] + modes[:first]:
             source, native = cases[mode]
-            elapsed, log = engine.run(source, ["-m128", "-j1", "-n"], native=native)
+            elapsed, log = engine.run(source, ["-m128", f"-j{threads}", "-n"], native=native)
             wall[mode].append(elapsed)
             match = re.search(r"Elapsed time at end of performance:.*?CPU:\s*([\d.]+)s", log)
             if match:
                 cpu[mode].append(float(match[1]))
-    print(f"{title}, 48 kHz, ksmps=10, one thread, median of {len(modes)} renders", flush=True)
+    print(f"{title}, 48 kHz, ksmps=10, threads={threads}, median of {repeats} renders", flush=True)
     for label, readings in (("wall", wall), ("CPU", cpu)):
-        if all(len(values) == len(modes) for values in readings.values()):
+        if all(len(values) == repeats for values in readings.values()):
             base = statistics.median(readings[modes[0]])
             for mode in modes:
                 elapsed = statistics.median(readings[mode])

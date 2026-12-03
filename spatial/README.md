@@ -1,7 +1,7 @@
 # spatial
 
 Native Csound 7 opcodes for Ambisonic encoding, early reflections,
-reverberation and multichannel mixing. Audio moves between the opcodes as
+reverberation, Doppler and multichannel mixing. Multichannel audio uses
 one-dimensional `a[]` arrays.
 
 ## Ambisonic encoders
@@ -171,6 +171,35 @@ bypasses the fixed reverb pre-delay when the computed time rounds to zero
 samples. The tests cover axes and poles, signed zero, both sides of the
 azimuth wrap, near-axis coordinates, and an active source at the origin.
 
+## Doppler opcodes
+
+```csound
+aOut spatial_doppler aIn, kSourceM, kMicM, iSpeed, iSmoothHz, iMaxHistory
+aOut spatial_vdelayxw aIn, aDelaySeconds, iMaxDelay, iWidth [, iSkipInit]
+```
+
+`spatial_doppler` matches the smoothed linear path in Csound. Source and
+microphone positions are k-rate scalars along one axis. Use meters with a
+speed of sound in meters per second. The fixture uses 345 m/s and 6 Hz
+smoothing. Passing −1 for the speed or smoothing selects Csound's defaults
+of 340.29 m/s and 6 Hz respectively. Choose `iMaxHistory` in seconds to cover
+the expected propagation delay. The opcode allocates the history at init
+and raises a performance error if it runs out of capacity.
+
+`spatial_vdelayxw` uses the same write-side interpolation as Csound's
+`vdelayxw`, including the 1024-point window used by the fixture. Supply an
+audio-rate delay in seconds and a maximum delay in seconds at init. The
+fractional write kernel uses two-lane SIMD in double-precision GCC or Clang
+builds on arm64 and SSE2 targets. Other builds and rings shorter than the
+window use the scalar kernel. A nonzero `iSkipInit` preserves previous
+state and window on reinit with the same buffer length.
+For delays shorter than half the window, early taps can wrap to the end
+of the ring, as in Csound's `vdelayxw`.
+
+The fixture's typed Csound 7 UDO `ApplySpatialDoppler` dispatches on
+`gidoppler` at init. Use 0 for bypass, 1 for smoothed linear, or 2 for the
+1024-point path. `giDopplerHistory` sets the linear history in seconds.
+
 ## Build and verify
 
 From the repository root, follow the [build instructions](../README.md#build):
@@ -308,8 +337,72 @@ Those pitches match the expected steady shift for a source moving at
 | `doppler` with 6 Hz smoothing | 0.047 s | 0.058 s |
 | `vdelayxw` with 1024 interpolation points | 1.363 s | 1.377 s |
 
-These timings cover the isolated Doppler workload. The stock fixture has
-Doppler disabled.
+These timings cover the isolated Csound Doppler reference workload. The
+stock fixture defaults to bypass.
+
+### Full score with Doppler enabled
+
+```sh
+python3 -B spatial/tests/profile_doppler.py --full-score build/spatial/spatial.dylib
+```
+
+The full-score check changes only the Doppler opcode between the two
+renders. It compares the stereo samples and times the 16-second score
+with one and four performance threads for each mode. Timings are medians
+of three interleaved renders with sound-file output disabled.
+
+On macOS arm64 with Csound 7.0 double samples at 48 kHz and `ksmps=10`,
+the linear path was sample-identical and the sinc path had a peak stereo
+error of `1.94e-16` at both thread counts.
+
+| Doppler path | Threads | Csound CPU | Spatial CPU | Csound wall | Spatial wall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Smoothed linear | 1 | 1.371 s | 1.360 s | 1.425 s | 1.413 s |
+| Smoothed linear | 4 | 2.579 s | 2.572 s | 1.357 s | 1.376 s |
+| 1024-point sinc | 1 | 1.679 s | 1.629 s | 1.727 s | 1.700 s |
+| 1024-point sinc | 4 | 3.824 s | 3.524 s | 1.683 s | 1.596 s |
+
+### Doppler quality comparison
+
+```sh
+python3 -B spatial/tests/compare_doppler.py --output /tmp/spatial-doppler-listening
+```
+
+The comparison renders both algorithms from the same audio and trajectories
+at 48 kHz and `ksmps=10`. On a 12 m/s approach and recession, these were
+the measured carrier gain relative to 250 Hz and the RMS of everything
+outside the fitted carrier, expressed in dB relative to that carrier.
+
+| Source tone | `doppler` carrier gain | `doppler` residual | Reference carrier gain |
+| ---: | ---: | ---: | ---: |
+| 1 kHz | −0.01 dB | −63.9 dBc | 0.00 dB |
+| 4 kHz | −0.20 dB | −39.5 dBc | 0.00 dB |
+| 8 kHz | −0.80 dB | −26.7 dBc | 0.00 dB |
+| 12 kHz | −1.82 dB | −18.3 dBc | 0.00 dB |
+| 16 kHz | −3.30 dB | −11.6 dBc | 0.00 dB |
+
+The reference residual stayed below −85 dBc in these probes. The 8 kHz
+`doppler` probe produced a folded image 28 dB below the carrier, at 6.56 kHz
+approaching and 9.34 kHz receding. These results are consistent with the
+high-frequency attenuation and images of linear interpolation. The table
+removes the reference's frequency-independent gain of about +0.31 dB on
+approach and −0.30 dB on recession. [Delay-line interpolation](https://www.dsprelated.com/freebooks/pasp/Delay_Line_Interpolation.html)
+
+In the sharp reversal probe, the pitch transition took 54.5 ms with
+`doppler` and 1.3 ms with the reference, measured from 10% to 90% of the
+change. The fixture's `doppler` path smooths distance at 6 Hz, so this
+comparison includes that smoothing. In the isolated single-sample click
+probe, the reference also produced pre-ringing. Its loudest sample 1–10 ms
+before the click peak was roughly 40 dB below that peak.
+
+The cheaper path is a practical choice for dense or bandwidth-limited
+sources where rounded pitch motion suits the scene. The 1024-point path
+preserves the top end and follows fast motion more closely, which matters
+most for exposed bright material. The generated ZIP contains level-matched
+A/B clips of a pluck and a bright pass-by. The pluck pair aligns arrival
+time once. The pass-by retains the two paths' timing differences. These
+measurements inform the choice. Listener preference depends on the source,
+mix, and playback. [ITU-R small-impairment listening method](https://www.itu.int/rec/R-REC-BS.1116-3-201502-I/en)
 
 ## Progressive native CSD
 

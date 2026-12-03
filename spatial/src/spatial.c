@@ -277,4 +277,21 @@ static OENTRY localops[] = {
      .intypes = "kkk", .perf = (SUBR)spatial_xyz2aed_perf}
 };
 
-LINKAGE
+PUBLIC int32_t csoundModuleCreate(CSOUND *csound)
+{
+    (void)csound;
+    return OK;
+}
+
+PUBLIC int32_t csoundModuleInit(CSOUND *csound)
+{
+    int32_t status = csound->AppendOpcodes(csound, localops, sizeof(localops) / sizeof(*localops));
+    status |= spatial_doppler_register(csound);
+    status |= spatial_vdelay_register(csound);
+    return status;
+}
+
+PUBLIC int32_t csoundModuleInfo(void)
+{
+    return CSOUND_MODULE_INFO;
+}

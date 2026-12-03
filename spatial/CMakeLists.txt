@@ -1,4 +1,6 @@
-add_library(spatial MODULE src/spatial.c src/reverb.c src/matrix.c src/reflections.c src/coordinates.c)
+add_library(spatial MODULE
+  src/spatial.c src/reverb.c src/matrix.c src/reflections.c src/coordinates.c
+  src/doppler.c src/vdelay.c)
 target_compile_features(spatial PRIVATE c_std_99)
 target_include_directories(spatial SYSTEM PRIVATE "${CSOUND_INCLUDE_DIR}")
 if(NOT MSVC)
@@ -31,5 +33,8 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
   add_test(NAME spatial_coordinates
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_coordinates.py"
+            "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
+  add_test(NAME spatial_doppler
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_doppler.py"
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
 endif()
