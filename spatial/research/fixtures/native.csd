@@ -16,6 +16,7 @@
 ;   Instrument 30000 projects each native wet tap at its own template direction.
 ;   VBAP and the mono reverb send use dedicated audio arrays.
 ;   Fixed speaker and binaural projections use decoder gain matrices.
+;   Cartesian spatializers share the native i-rate and k-rate AED conversion.
 ; ============================================================================
 
 ;
@@ -5000,98 +5001,6 @@ a_0	=		a_0
 ;aq	=		a_15
 
 	xout	 	a_0, a_1, a_2, a_3, a_4, a_5, a_6, a_7, a_8, a_9, a_10, a_11, a_12, a_13, a_14, a_15 	; output (FuMa)
-
-	endop
-	opcode XYZ_Conversion_k_time,kkk,kkk
-
-
-; CONVERSION OF X, Y, Z, k-rate
-
-
-kx, ky, kz	xin									; input
-
-kx		= 	(kx < 0.01 &&  kx > -0.01	?	0.01  :  kx)		; fix for that strange y-axis noise
-
-
-; Distance calculation
-
-
-kD		=	sqrt( kx^2 + ky^2 + kz^2)					; calculates the distance
-
-kx		=	kx / kD								; this operation generates a vector equivalent at the unit sphere
-ky		=	ky / kD								; this operation generates a vector equivalent at the unit sphere
-kz		=	kz / kD								; this operation generates a vector equivalent at the unit sphere
-
-
-
-
-
-; Elevation calculation
-kE		= 	cosinv ( sqrt( 1 - kz^2))					; calculation of Elevation
-
-kE 		=	( kz < 0  	?  	-kE  :  kE)				; if z is negative make Elevation- vector negative too
-
-
-;  Angle calculation
-kA		=	sininv (ky / cos (kE))						; calculation of Angle
-kA		=	(kx  >=  0  ?   	kA :    $M_PI - kA)			; distinction of positive and negative y
-kA		=	(ky  <=  0   &&	kx >= 0  ?    2 * $M_PI +  kA : kA)		; distinction of positive and negative y and x
-
-
-
-kA		=	kA * 57.295779513						; conversion from rad to deg
-kE		=	kE * 57.295779513						; conversion from rad to deg
-
-
-		xout	kA, kE, kD							; output
-
-
-	endop
-	opcode XYZ_Conversion_i_time,iii,iii
-
-
-; CONVERSION OF X, Y, Z
-
-
-ix, iy, iz	xin								; input
-
-ix		=	(ix < 0.01 &&  ix > -0.01	?	0.01  :  ix)	; fix for that strange y-axis noise
-
-
-
-
-
-; Distance calculation
-
-
-iD		=	sqrt( ix^2 + iy^2 + iz^2)				; calculates the distance
-
-ix		=	ix / iD							; this operation generates a vector equivalent at the unit sphere
-iy		=	iy / iD							; this operation generates a vector equivalent at the unit sphere
-iz		=	iz / iD							; this operation generates a vector equivalent at the unit sphere
-
-
-
-
-
-; Elevation calculation
-iE		= 	cosinv ( sqrt( 1 - iz^2))				; calculation of Elevation
-
-iE 		=	( iz < 0  	?  	-iE  :  iE)			; if z is negative make Elevation- vector negative too
-
-
-;  Angle calculation
-
-iA		=	sininv (iy / cos (iE))					; calculation of Angle
-iA		=	(ix  >=  0	?   	iA :    $M_PI - iA)		; distinction of positive and negative y
-iA		=	(iy  <=  0   &&	ix >= 0  ?    2 * $M_PI +  iA : iA)	; distinction of positive and negative y and x
-
-
-iA		=	iA * 57.295779513					; conversion from rad to deg
-iE		=	iE * 57.295779513					; conversion from rad to deg
-
-
-		xout	iA, iE, iD						; output
 
 	endop
 	opcode Doppler_Shift_Calculation,k,ki
@@ -16059,10 +15968,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -16535,8 +16444,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -17041,10 +16952,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -17517,8 +17428,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -18023,10 +17936,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -18499,8 +18412,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -19005,10 +18920,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -19481,8 +19396,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -19987,10 +19904,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -20463,8 +20380,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -20969,10 +20888,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -21445,8 +21364,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -21951,10 +21872,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -22427,8 +22348,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -22933,10 +22856,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -23409,8 +23332,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -23915,10 +23840,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -24391,8 +24316,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -24897,10 +24824,10 @@ kZ		=		kZ_centre + kZ_grain + kZ_mod			; adding up movement of the cloud and mov
 
 
 ; CONVERSION OF X, Y, Z
-iA_centre, iE_centre, iD_centre	XYZ_Conversion_i_time		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
-iA_dev, iE_dev, iD_dev		XYZ_Conversion_i_time		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
+iA_centre, iE_centre, iD_centre	spatial_xyz2aed		iX_centre, iY_centre, iZ_centre	;conversion of initial (centre) position of the cloud from carthesian to polar coordinates
+iA_dev, iE_dev, iD_dev		spatial_xyz2aed		iX_dev, iY_dev, iZ_dev		;conversion of deviation of the postion of the sound from carthesian to polar coordinates
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	; conversion of the position of the cloud from carthesian to polar coordinates
 
 
 
@@ -25373,8 +25300,10 @@ iDmtr		=		iD_centre * giunit				; calculate distance in meters
 arevsend 	= 		asig * kDrevsqrt * gireverbsend 		; scaling for reverb according to distance and gaincontrol
 asig	 	= 		asig * kDrev					; scaling of signal according to distance		
 irevdel		=		iDmtr * 0.00293255132				; caculation of time of a reflection (reverb) traveling from the origin of sound to the center [s]
-arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverbsend to simulate the size of the room
-										; by delaying the response of the room according to its size
+; A delay shorter than half a sample rounds to zero.
+if irevdel * sr > 0.5 then
+  arevsend delay arevsend, irevdel
+endif
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
   spatial_bus_mix gaRevSend, aglrevsend
@@ -26265,7 +26194,7 @@ kZ		=		kZ_centre + kZ_grain				; adding up movement of the cloud and movement of
 
 ; CONVERSION OF X, Y, Z
 
-kA, kE, kD			XYZ_Conversion_k_time		kX, kY, kZ	;conversion of the position of the cloud from carthesian to polar coordinates
+kA, kE, kD			spatial_xyz2aed		kX, kY, kZ	;conversion of the position of the cloud from carthesian to polar coordinates
 
 kD 		=		(kD  <  0.3	?	0.3 : kD )		; limits kD to a minimum of 0.3 unit to prevent overflow
 kDrev		=		1 / kD

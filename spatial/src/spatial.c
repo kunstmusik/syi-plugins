@@ -270,7 +270,11 @@ static OENTRY localops[] = {
      .intypes = "i[]i[]io", .init = (SUBR)ambix_matrix_init},
     {.opname = "spatial_early_ref_mix", .dsblksiz = sizeof(SPATIAL_REFLECTIONS), .flags = WI,
      .outypes = "", .intypes = "a[]akkkiiiiiiiijoo",
-     .init = (SUBR)spatial_reflections_init, .perf = (SUBR)spatial_reflections_perf}
+     .init = (SUBR)spatial_reflections_init, .perf = (SUBR)spatial_reflections_perf},
+    {.opname = "spatial_xyz2aed.i", .dsblksiz = sizeof(SPATIAL_COORDINATES), .outypes = "iii",
+     .intypes = "iii", .init = (SUBR)spatial_xyz2aed_init},
+    {.opname = "spatial_xyz2aed.k", .dsblksiz = sizeof(SPATIAL_COORDINATES), .outypes = "kkk",
+     .intypes = "kkk", .perf = (SUBR)spatial_xyz2aed_perf}
 };
 
 LINKAGE

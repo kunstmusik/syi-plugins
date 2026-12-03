@@ -152,6 +152,25 @@ distance-dependent low shelf.
   axes, the native path can differ from the UDOs because the UDOs displaced
   coordinates by 0.01 and used rounded angle constants.
 
+## Cartesian coordinates
+
+```csound
+iAzimuth, iElevation, iDistance spatial_xyz2aed iX, iY, iZ
+kAzimuth, kElevation, kDistance spatial_xyz2aed kX, kY, kZ
+```
+
+Both rates use the same conversion. Positive X faces front, positive Y
+points left, and positive Z points up. Azimuth wraps to `[0, 360)` degrees.
+Elevation runs from −90° to +90°. The distance uses the same units as X, Y
+and Z. At either pole the azimuth is zero, and the origin returns three
+zeros. Nonfinite coordinates and distances outside Csound's numeric range
+raise an error at the calling rate.
+
+The native fixture uses the conversion for every Cartesian source. It
+bypasses the fixed reverb pre-delay when the computed time rounds to zero
+samples. The tests cover axes and poles, signed zero, both sides of the
+azimuth wrap, near-axis coordinates, and an active source at the origin.
+
 ## Build and verify
 
 From the repository root, follow the [build instructions](../README.md#build):
@@ -263,6 +282,34 @@ Measured on macOS arm64 with Csound 7.0, double samples, a Release build,
 With the same corrected directions, the full native path used 39% less CPU
 time than the UDO path (1.65× speedup). Replacing only the reverb and
 projection in the native-encoder control saved 1.327 CPU seconds per score.
+
+## Doppler profile
+
+```sh
+python3 -B spatial/tests/profile_doppler.py
+```
+
+The profile reproduces the two Doppler branches in the fixture. It measures
+steady pitch with one source going from 36 to 12 meters or from 12 to 36
+meters over two seconds, then times the audio processing for 24 sources
+split evenly between those trajectories. CPU and wall times are medians of
+three interleaved runs per path at 48 kHz, `ksmps=10`, and one thread with
+disk output disabled. Bypass provides the cost of the same oscillator,
+trajectory and output work.
+
+On macOS arm64 with Csound 7.0 double samples, both Doppler paths shifted a
+1 kHz source to 1036.04 Hz while approaching and 966.39 Hz while receding.
+Those pitches match the expected steady shift for a source moving at
+12 m/s and a sound speed of 345 m/s.
+
+| Path | CPU time | Wall time |
+| --- | ---: | ---: |
+| Bypass | 0.012 s | 0.022 s |
+| `doppler` with 6 Hz smoothing | 0.047 s | 0.058 s |
+| `vdelayxw` with 1024 interpolation points | 1.363 s | 1.377 s |
+
+These timings cover the isolated Doppler workload. The stock fixture has
+Doppler disabled.
 
 ## Progressive native CSD
 

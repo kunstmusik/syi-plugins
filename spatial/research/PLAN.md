@@ -48,7 +48,7 @@ gains against an unmodified baseline.
      against non-finite inputs, and flush denormals in recursive state.
 4. **Never break existing targets**: Always build and run all CTest suites
    (`juno60vcf`, `juno60vcf_research`, `spatial`, `spatial_reverb`,
-   `spatial_reflections`, `spatial_decoders`) after every change.
+   `spatial_reflections`, `spatial_decoders`, `spatial_coordinates`) after every change.
 
 ---
 
@@ -67,11 +67,14 @@ spatial/
     reverb.c                         # 22-line modulated feedback delay network
     matrix.c                         # Caller-supplied matrix projection into an audio bus
     reflections.c                    # Moving diffuse and specular shoebox reflections
+    coordinates.c                    # Shared init- and control-rate Cartesian conversion
   tests/
     check_spatial.py                 # Per-channel renders, full-score checks and benchmarks
     check_reverb.py                  # Wet tap impulses, directional projection and bus semantics
     check_reflections.py             # Static and moving parity, CPU and peak RSS benchmark
     check_decoders.py                # Decoder basis signals and live speaker routes
+    check_coordinates.py             # Axes, poles, wrap, input limits and fixture origin
+    profile_doppler.py               # Pitch and CPU for existing Doppler branches
   research/
     README.md                        # Research index
     ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
@@ -342,8 +345,19 @@ route retains CO. The third-order octagon and binaural ring share a matrix.
 The per-channel tests compare basis signals and moving audio against the
 original decoder UDOs. [Decoder tests](../tests/check_decoders.py)
 
+`spatial_xyz2aed` now replaces the 20 i-rate and 11 k-rate Cartesian
+conversions. It uses exact `atan2` and `hypot` with azimuth in `[0, 360)`,
+zero azimuth at the poles, and zero distance at the origin. The complex
+Cartesian instruments skip the reverb pre-delay when it rounds to zero
+samples. [Coordinate tests](../tests/check_coordinates.py)
+
+The two existing Doppler paths produce the expected steady pitch at
+12 m/s. In the 24-source profile, the two-second bypass render used
+0.012 CPU seconds, `doppler` used 0.047 seconds and the 1024-point
+`vdelayxw` path used 1.363 seconds.
+[Profile and reproduction command](../README.md#doppler-profile)
+
 - **Remaining in Phase 4**:
-  - `XYZ_Conversion_k_time` (`L5209–5253`) & `XYZ_Conversion_i_time` (`L5254–5300`)
   - Distance conditioning / Doppler (`doppler`, 1024-pt `vdelayxw` when `gidoppler == 2`, `butterlp` + `balance2`)
   - `Ambix_to_FuMa_conversion` (`L5145–5179`)
   - `instr 32000` per-channel `dcblock2` and `peak` blocks
@@ -383,5 +397,5 @@ Before closing any phase:
    ```
    Confirm zero compiler warnings, 100% CTest pass (`juno60vcf`,
    `juno60vcf_research`, `spatial`, `spatial_reverb`, `spatial_reflections`,
-   `spatial_decoders`),
+   `spatial_decoders`, `spatial_coordinates`),
    and CSD-only spatial fixtures.

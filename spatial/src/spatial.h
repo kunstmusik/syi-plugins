@@ -37,6 +37,12 @@ typedef struct {
     int channels, array_input;
 } SPATIAL_BUS_MIX;
 
+typedef struct {
+    OPDS h;
+    cs_float *azimuth, *elevation, *distance;
+    const cs_float *x, *y, *z;
+} SPATIAL_COORDINATES;
+
 static inline int spatial_audio_channels(const ARRAYDAT *a, uint32_t block)
 {
     return a->dimensions == 1 && a->sizes && a->data &&
@@ -50,6 +56,8 @@ int32_t spatial_matrix_perf(CSOUND *, SPATIAL_MATRIX_MIX *);
 int32_t spatial_bus_mono_init(CSOUND *, SPATIAL_BUS_MIX *);
 int32_t spatial_bus_array_init(CSOUND *, SPATIAL_BUS_MIX *);
 int32_t spatial_bus_mix_perf(CSOUND *, SPATIAL_BUS_MIX *);
+int32_t spatial_xyz2aed_init(CSOUND *, SPATIAL_COORDINATES *);
+int32_t spatial_xyz2aed_perf(CSOUND *, SPATIAL_COORDINATES *);
 int spatial_direction_gains(cs_double *out, cs_double azimuth, cs_double elevation,
                             cs_double order, int fuma);
 
