@@ -1,8 +1,8 @@
 # spatial
 
 Native Csound 7 opcodes for Ambisonic encoding, early reflections,
-reverberation, Doppler and multichannel mixing. Multichannel audio uses
-one-dimensional `a[]` arrays.
+reverberation, Doppler, multichannel mixing and output processing.
+Multichannel audio uses one-dimensional `a[]` arrays.
 
 ## Ambisonic encoders
 
@@ -199,6 +199,31 @@ of the ring, as in Csound's `vdelayxw`.
 The fixture's typed Csound 7 UDO `ApplySpatialDoppler` dispatches on
 `gidoppler` at init. Use 0 for bypass, 1 for smoothed linear, or 2 for the
 1024-point path. `giDopplerHistory` sets the linear history in seconds.
+
+## Distance filter and output utilities
+
+```csound
+aOut spatial_distance_filter aIn, kCutoffHz
+spatial_dcblock2 aBus[], iChannels [, iOrder, iSkipInit]
+spatial_peak kPeaks[], aBus[], iChannels [, iOffset]
+```
+
+`spatial_distance_filter` combines Csound's k-rate `butterlp` and
+`balance2` with its default 10 Hz level detector. It supports in-place
+filtering and preserves the reference cutoff behavior above Nyquist.
+The fixture applies it after Doppler at `22000 * sqrt(kDrev)`, with
+`kDrev` the reciprocal of distance.
+
+`spatial_dcblock2` applies Csound's `dcblock2` to the first
+`iChannels` channels in place, with independent history for each channel.
+`iOrder=0` selects the scalar default of 128. A nonzero `iSkipInit` retains
+filter history across reinit when the effective order is unchanged. The
+filter writes zeros outside the active frames of the selected channels.
+
+`spatial_peak` updates the caller's running absolute peak for each of the
+first `iChannels` audio channels over the note's active frames. Write zeros to
+the relevant elements of `kPeaks[]` to reset them. `iOffset` selects the first
+destination index and defaults to zero. Both array opcodes accept up to 64 channels.
 
 ## Build and verify
 
@@ -436,6 +461,36 @@ The binaural paths apply their HRTFs and per-ear delays after projection.
 The decoder suite excites each input separately and checks every output
 against the original UDO. It also exercises the live fixture routes with
 moving audio and checks the CO/SH blend at both endpoints and during a sweep.
+
+### Phase 4 output parity and benchmark
+
+The fixture's `AmbixToFuMa` UDO reuses `spatial_matrix_mix` before decoding.
+Its 16-channel map uses the original rounded gains. Instrument 32000
+applies optional DC blocking on the selected bus before taking the output
+snapshot. Encoded and decoded meters accumulate independently, and the
+FuMa W meter uses the original gain correction and periodic reset.
+
+To compare against the native fixture before these changes, extract it to
+a temporary file and use it for both parity and timing.
+
+```sh
+reference=$(mktemp)
+git show 963c21f:spatial/research/fixtures/native.csd > "$reference"
+python3 -B spatial/tests/check_phase4.py build/spatial/spatial.dylib --reference "$reference" --benchmark
+```
+
+With DC enabled, the moving-source fixture matched within `3.33e-16`
+across all tested ACN, FuMa, VBAP, UHJ, square and cube channels at one
+and four threads. The full stereo score matched within `2.36e-16`.
+
+The benchmark uses the full 16-second score with third-order ACN decoded
+to UHJ and DC enabled, at 48 kHz and `ksmps=10`. Times are medians of three
+interleaved renders on arm64 macOS with Csound 7.0 double samples.
+
+| Threads | Previous CPU | Native CPU | Previous wall | Native wall |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.501 s | 1.480 s | 1.568 s | 1.533 s |
+| 4 | 2.896 s | 2.825 s | 1.447 s | 1.419 s |
 
 ### Reverb projection and score assets
 

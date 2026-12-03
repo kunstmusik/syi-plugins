@@ -60,6 +60,8 @@ int32_t spatial_xyz2aed_init(CSOUND *, SPATIAL_COORDINATES *);
 int32_t spatial_xyz2aed_perf(CSOUND *, SPATIAL_COORDINATES *);
 int32_t spatial_doppler_register(CSOUND *);
 int32_t spatial_vdelay_register(CSOUND *);
+int32_t spatial_distance_register(CSOUND *);
+int32_t spatial_output_register(CSOUND *);
 int spatial_direction_gains(cs_double *out, cs_double azimuth, cs_double elevation,
                             cs_double order, int fuma);
 

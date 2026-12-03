@@ -17,6 +17,8 @@
 ;   VBAP and the mono reverb send use dedicated audio arrays.
 ;   Fixed speaker and binaural projections use decoder gain matrices.
 ;   Cartesian spatializers share the native i-rate and k-rate AED conversion.
+;   Both Doppler paths and the distance filter use native opcodes in each spatializer.
+;   Instrument 32000 uses array DC blocking and peak meters, and projects AmbiX to FuMa.
 ; ============================================================================
 
 ;
@@ -4940,41 +4942,21 @@ gk_blue_auto3551 init 0.4
 
 
 0dbfs		= 	1
-opcode Ambix_to_FuMa_conversion,aaaaaaaaaaaaaaaa,aaaaaaaaaaaaaaaa
-
-;*******************************************************************************
-; CONVERT AMBIX TO FUMA
-;*******************************************************************************
-
-
-a_0, a_1, a_2, a_3, a_4, a_5, a_6, a_7, a_8, a_9, a_10, a_11, a_12, a_13, a_14, a_15 	xin	; input	(ACN, Sn3D)										; input
-
-; 1st ORDER AMBISONIC:
-aw	=	a_0 * 0.7071							; (-3.01 dB)
-ax	=	a_3
-ay	=	a_1
-az	=	a_2
-
-; 2nd ORDER AMBISONIC:
-ar	=	a_6
-as	=	a_7 * 1.1547							; (+1.25 dB)
-at	=	a_5 * 1.1547							; (+1.25 dB)
-au	=	a_8 * 1.1547							; (+1.25 dB)
-av	=	a_4 * 1.1547							; (+1.25 dB)
-
-; 3rd ORDER AMBISONIC:
-ak	=	a_12
-al	=	a_13 * 1.1859							; (+1.48 dB)
-am	=	a_11 * 1.1859							; (+1.48 dB)
-an	=	a_14 * 1.3416							; (+2.55 dB)
-ao	=	a_10 * 1.3416							; (+2.55 dB)
-ap	=	a_15 * 1.2649							; (+2.04 dB)
-aq	=	a_9 * 1.2649							; (+2.04 dB)
-
-
-	xout	 	aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq	; output (FuMa)
-
-	endop
+opcode AmbixToFuMa(aInput:a[]):a[]
+  iSource[] fillarray 0, 3, 1, 2, 6, 7, 5, 8, 4, 12, 13, 11, 14, 10, 15, 9
+  iGain[] fillarray 0.7071, 1, 1, 1, 1, 1.1547, 1.1547, 1.1547, 1.1547, \
+                    1, 1.1859, 1.1859, 1.3416, 1.3416, 1.2649, 1.2649
+  iMatrix[][] init 16, 16
+  iChannel = 0
+  while iChannel < 16 do
+    iMatrix[iChannel][iSource[iChannel]] = iGain[iChannel]
+    iChannel += 1
+  od
+  aOutput[] init 16
+  clear aOutput
+  spatial_matrix_mix aOutput, aInput, iMatrix
+  xout(aOutput)
+endop
 	opcode Ambix_to_FuMa_rename,aaaaaaaaaaaaaaaa,aaaaaaaaaaaaaaaa
 
 ;*******************************************************************************
@@ -6933,8 +6915,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -7855,8 +7836,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -8777,8 +8757,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -9699,8 +9678,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -10621,8 +10599,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -11543,8 +11520,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -12465,8 +12441,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -13387,8 +13362,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -14309,8 +14283,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -15231,8 +15204,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -16196,8 +16168,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -17162,8 +17133,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -18128,8 +18098,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -19094,8 +19063,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -20060,8 +20028,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -21026,8 +20993,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -21992,8 +21958,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -22958,8 +22923,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -23924,8 +23888,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -24890,8 +24853,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -25471,8 +25433,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -26003,8 +25964,7 @@ asig = ApplySpatialDoppler(asig, kD * giunit, gidoppler, giDopplerHistory)
 filtering:
 
 kDrevsqrt	=		sqrt(kDrev)					; square root of inverted distance
-afilt		butterlp 	asig, 22000 * kDrevsqrt				; filtering according to distance
-asig		balance2	afilt, asig					; balance output of filtering
+asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 
@@ -51148,7 +51108,19 @@ clear gaRevSend
 
 iprinttime	=		p3 - 0.2					; time for the second print-out of kpeak
 
+iAmbiChannels = (int(giorder) + 1)^2
+kEncodedPeaks[] init 64
+
+; Process the selected bus before taking the output snapshot and clearing it.
 if gimethod == 0 then
+  if gidc != 0 then
+    iSpeakerChannels = (gilsnum <= 8 ? 8 : (gilsnum <= 15 ? 15 : 18))
+    spatial_dcblock2 gaVbap, iSpeakerChannels, gidcorder
+  endif
+  if gienc_dec > 1 then
+    ; The legacy VBAP meters start at index 1.
+    spatial_peak kEncodedPeaks, gaVbap, 18, 1
+  endif
   a_1 = gaVbap[0]
   a_2 = gaVbap[1]
   a_3 = gaVbap[2]
@@ -51171,6 +51143,12 @@ if gimethod == 0 then
   a_19 = 0
   a_20 = 0
 else
+  if gidc != 0 then
+    spatial_dcblock2 gaAmbi, iAmbiChannels, gidcorder
+  endif
+  if gienc_dec > 1 then
+    spatial_peak kEncodedPeaks, gaAmbi, iAmbiChannels
+  endif
   ; 1st ORDER AMBISONIC
   a_0 = gaAmbi[0]  ; ACN 0 (W) / FuMa ambisonics w-channel input
 
@@ -51270,116 +51248,6 @@ endif
 clear gaAmbi
 clear gaVbap
 
-;	********************************************************************************************************
-;	DC-BLOCK-FILTER UNIT
-;	********************************************************************************************************
-
-		if		gidc   == 0	goto	branching		; skip dc-block-filter
-
-		if		gimethod != 0	then				; process Ambisonic W-cahannel
-a_0		dcblock2 	a_0, gidcorder					; remove dc-offset
-		endif
-
-
-
-; 1st ORDER AMBISONIC
-		if		giorder	>= 1	|| gimethod == 0	then	; process Ambisonic 1st order / vbap
-a_1		dcblock2 	a_1, gidcorder					; remove dc-offset
-a_2		dcblock2	a_2, gidcorder					; remove dc-offset
-a_3		dcblock2	a_3, gidcorder					; remove dc-offset
-		endif
-
-
-; 2nd ORDER AMBISONIC
-		if		giorder	> 1	|| gimethod == 0	then	; process Ambisonic 2nd order / vbap
-a_4		dcblock2	a_4, gidcorder					; remove dc-offset
-a_5		dcblock2	a_5, gidcorder					; remove dc-offset
-a_6		dcblock2	a_6, gidcorder					; remove dc-offset
-a_7		dcblock2	a_7, gidcorder					; remove dc-offset
-a_8		dcblock2	a_8, gidcorder					; remove dc-offset
-		if		gimethod == 0	 &&  gilsnum <=	8	goto	branching ;  vbap only: exit according to the number of vbap-speakers
-		endif
-
-
-; 3rd ORDER AMBISONIC
-		if		giorder	> 2	|| gimethod == 0	then	; process Ambisonic 3rd order / vbap
-a_9		dcblock2	a_9, gidcorder					; remove dc-offset
-a_10		dcblock2	a_10, gidcorder					; remove dc-offset
-a_11		dcblock2	a_11, gidcorder					; remove dc-offset
-a_12		dcblock2	a_12, gidcorder					; remove dc-offset
-a_13		dcblock2	a_13, gidcorder					; remove dc-offset
-a_14		dcblock2	a_14, gidcorder					; remove dc-offset
-a_15		dcblock2	a_15, gidcorder					; remove dc-offset
-		if		gimethod == 0	 &&  gilsnum <=	15	goto	branching ; vbap only: exit according to the number of vbap-speakers
-		endif
-
-; 4th ORDER AMBISONIC
-		if		giorder	> 3	|| gimethod == 0	then	; process Ambisonic 4th order / vbap
-a_16		dcblock2	a_16, gidcorder					; remove dc-offset
-a_17		dcblock2	a_17, gidcorder					; remove dc-offset
-a_18		dcblock2	a_18, gidcorder					; remove dc-offset
-a_19		dcblock2	a_19, gidcorder					; remove dc-offset
-a_20		dcblock2	a_20, gidcorder					; remove dc-offset
-a_21		dcblock2	a_21, gidcorder					; remove dc-offset
-a_22		dcblock2	a_22, gidcorder					; remove dc-offset
-a_23		dcblock2	a_23, gidcorder					; remove dc-offset
-a_24		dcblock2	a_24, gidcorder					; remove dc-offset
-		if		gimethod == 0	 &&  gilsnum <=	24	goto	branching ; vbap only: exit according to the number of vbap-speakers
-		endif
-
-; 5th ORDER AMBISONIC
-		if		giorder	> 4	|| gimethod == 0	then	; process Ambisonic 5th order / vbap
-a_25		dcblock2	a_25, gidcorder					; remove dc-offset
-a_26		dcblock2	a_26, gidcorder					; remove dc-offset
-a_27		dcblock2	a_27, gidcorder					; remove dc-offset
-a_28		dcblock2	a_28, gidcorder					; remove dc-offset
-a_29		dcblock2	a_29, gidcorder					; remove dc-offset
-a_30		dcblock2	a_30, gidcorder					; remove dc-offset
-a_31		dcblock2	a_31, gidcorder					; remove dc-offset
-a_32		dcblock2	a_32, gidcorder					; remove dc-offset
-a_33		dcblock2	a_33, gidcorder					; remove dc-offset
-a_34		dcblock2	a_34, gidcorder					; remove dc-offset
-a_35		dcblock2	a_35, gidcorder					; remove dc-offset
-		endif
-; 6th ORDER AMBISONIC
-		if		giorder	> 5	|| gimethod == 0	then	; process Ambisonic 6th order / vbap
-a_36		dcblock2	a_36, gidcorder					; remove dc-offset
-a_37		dcblock2	a_37, gidcorder					; remove dc-offset
-a_38		dcblock2	a_38, gidcorder					; remove dc-offset
-a_39		dcblock2	a_39, gidcorder					; remove dc-offset
-a_40		dcblock2	a_40, gidcorder					; remove dc-offset
-a_41		dcblock2	a_41, gidcorder					; remove dc-offset
-a_42		dcblock2	a_42, gidcorder					; remove dc-offset
-a_43		dcblock2	a_43, gidcorder					; remove dc-offset
-a_44		dcblock2	a_44, gidcorder					; remove dc-offset
-a_45		dcblock2	a_45, gidcorder					; remove dc-offset
-a_46		dcblock2	a_46, gidcorder					; remove dc-offset
-a_47		dcblock2	a_47, gidcorder					; remove dc-offset
-a_48		dcblock2	a_48, gidcorder					; remove dc-offset
-		endif
-
-; 7th ORDER AMBISONIC
-		if		giorder	> 6	|| gimethod == 0	then	; process Ambisonic 7th order / vbap
-a_49		dcblock2	a_49, gidcorder					; remove dc-offset
-a_50		dcblock2	a_50, gidcorder					; remove dc-offset
-a_51		dcblock2	a_51, gidcorder					; remove dc-offset
-a_52		dcblock2	a_52, gidcorder					; remove dc-offset
-a_53		dcblock2	a_53, gidcorder					; remove dc-offset
-a_54		dcblock2	a_54, gidcorder					; remove dc-offset
-a_55		dcblock2	a_55, gidcorder					; remove dc-offset
-a_56		dcblock2	a_56, gidcorder					; remove dc-offset
-a_57		dcblock2	a_57, gidcorder					; remove dc-offset
-a_58		dcblock2	a_58, gidcorder					; remove dc-offset
-a_59		dcblock2	a_59, gidcorder					; remove dc-offset
-a_60		dcblock2	a_60, gidcorder					; remove dc-offset
-a_61		dcblock2	a_61, gidcorder					; remove dc-offset
-a_62		dcblock2	a_62, gidcorder					; remove dc-offset
-a_63		dcblock2	a_63, gidcorder					; remove dc-offset
-		endif
-
-
-branching:
-
 if		gienc_dec <=	1	goto	decode				; go to output of decoded files if no output of encoded files is requested
 
 
@@ -51391,170 +51259,106 @@ if		gienc_dec <=	1	goto	decode				; go to output of decoded files if no output o
 
 ; 1st ORDER AMBISONIC:
 
-kpeak0		peak		a_0	
-kpeak1		peak		a_1	
-kpeak2		peak		a_2	
-kpeak3		peak		a_3	
-		printk		iprinttime, kpeak0, 0
-		printk		iprinttime, kpeak1, 3
-		printk		iprinttime, kpeak2, 6
-		printk		iprinttime, kpeak3, 9
+		printk		iprinttime, kEncodedPeaks[0], 0
+		printk		iprinttime, kEncodedPeaks[1], 3
+		printk		iprinttime, kEncodedPeaks[2], 6
+		printk		iprinttime, kEncodedPeaks[3], 9
 
 		if		giorder	>= 2	|| gimethod == 0	then	; read in Ambisonic 2nd order / VBAP-channels 4-8
 
 ; 2nd ORDER AMBISONIC:
-kpeak4		peak		a_4	
-kpeak5		peak		a_5	
-kpeak6		peak		a_6	
-kpeak7		peak		a_7	
-kpeak8		peak		a_8
 
-		printk		iprinttime, kpeak4, 0
-		printk		iprinttime, kpeak5, 3
-		printk		iprinttime, kpeak6, 6
-		printk		iprinttime, kpeak7, 9
-		printk		iprinttime, kpeak8, 12
+		printk		iprinttime, kEncodedPeaks[4], 0
+		printk		iprinttime, kEncodedPeaks[5], 3
+		printk		iprinttime, kEncodedPeaks[6], 6
+		printk		iprinttime, kEncodedPeaks[7], 9
+		printk		iprinttime, kEncodedPeaks[8], 12
 		endif
 
 		if		giorder	>= 3	|| gimethod == 0	then	; read in Ambisonic 3rd order / VBAP-channels 9-15
 
 ; 3rd ORDER AMBISONIC:
-kpeak9		peak		a_9
-kpeak10		peak		a_10	
-kpeak11		peak		a_11	
-kpeak12		peak		a_12	
-kpeak13		peak		a_13	
-kpeak14		peak		a_14	
-kpeak15		peak		a_15
 
-		printk		iprinttime, kpeak9, 0
-		printk		iprinttime, kpeak10, 3
-		printk		iprinttime, kpeak11, 6
-		printk		iprinttime, kpeak12, 9
-		printk		iprinttime, kpeak13, 12
-		printk		iprinttime, kpeak14, 15
-		printk		iprinttime, kpeak15, 18
+		printk		iprinttime, kEncodedPeaks[9], 0
+		printk		iprinttime, kEncodedPeaks[10], 3
+		printk		iprinttime, kEncodedPeaks[11], 6
+		printk		iprinttime, kEncodedPeaks[12], 9
+		printk		iprinttime, kEncodedPeaks[13], 12
+		printk		iprinttime, kEncodedPeaks[14], 15
+		printk		iprinttime, kEncodedPeaks[15], 18
 		endif
 
 		if		giorder	>= 4	|| gimethod == 0	then	; read in Ambisonic 4th order / VBAP-channels 9-15
 
 ; 4th ORDER AMBISONIC:
-kpeak16		peak		a_16
-kpeak17		peak		a_17	
-kpeak18		peak		a_18	
-kpeak19		peak		a_19	
-kpeak20		peak		a_20	
-kpeak21		peak		a_21	
-kpeak22		peak		a_22	
-kpeak23		peak		a_23	
-kpeak24		peak		a_24
 
-		printk		iprinttime, kpeak16, 0
-		printk		iprinttime, kpeak17, 3
-		printk		iprinttime, kpeak18, 6
-		printk		iprinttime, kpeak19, 9
-		printk		iprinttime, kpeak20, 12
-		printk		iprinttime, kpeak21, 15
-		printk		iprinttime, kpeak22, 18
-		printk		iprinttime, kpeak23, 21
-		printk		iprinttime, kpeak24, 24
+		printk		iprinttime, kEncodedPeaks[16], 0
+		printk		iprinttime, kEncodedPeaks[17], 3
+		printk		iprinttime, kEncodedPeaks[18], 6
+		printk		iprinttime, kEncodedPeaks[19], 9
+		printk		iprinttime, kEncodedPeaks[20], 12
+		printk		iprinttime, kEncodedPeaks[21], 15
+		printk		iprinttime, kEncodedPeaks[22], 18
+		printk		iprinttime, kEncodedPeaks[23], 21
+		printk		iprinttime, kEncodedPeaks[24], 24
 		endif
 
 		if		giorder	>= 5	|| gimethod == 0	then	; process Ambisonic 5th order / vbap
 
 ; 5th ORDER AMBISONIC:
-kpeak25		peak		a_25	
-kpeak26		peak		a_26	
-kpeak27		peak		a_27	
-kpeak28		peak		a_28	
-kpeak29		peak		a_29	
-kpeak30		peak		a_30	
-kpeak31		peak		a_31	
-kpeak32		peak		a_32	
-kpeak33		peak		a_33	
-kpeak34		peak		a_34	
-kpeak35		peak		a_35
 
-		printk		iprinttime, kpeak25, 0
-		printk		iprinttime, kpeak26, 3
-		printk		iprinttime, kpeak27, 6
-		printk		iprinttime, kpeak28, 9
-		printk		iprinttime, kpeak29, 12
-		printk		iprinttime, kpeak30, 15
-		printk		iprinttime, kpeak31, 18
-		printk		iprinttime, kpeak32, 21
-		printk		iprinttime, kpeak33, 24
-		printk		iprinttime, kpeak34, 27
-		printk		iprinttime, kpeak35, 30
+		printk		iprinttime, kEncodedPeaks[25], 0
+		printk		iprinttime, kEncodedPeaks[26], 3
+		printk		iprinttime, kEncodedPeaks[27], 6
+		printk		iprinttime, kEncodedPeaks[28], 9
+		printk		iprinttime, kEncodedPeaks[29], 12
+		printk		iprinttime, kEncodedPeaks[30], 15
+		printk		iprinttime, kEncodedPeaks[31], 18
+		printk		iprinttime, kEncodedPeaks[32], 21
+		printk		iprinttime, kEncodedPeaks[33], 24
+		printk		iprinttime, kEncodedPeaks[34], 27
+		printk		iprinttime, kEncodedPeaks[35], 30
 		endif
 
 		if		giorder	>= 6	|| gimethod == 0	then	; process Ambisonic 6th order / vbap
 
 ; 6th ORDER AMBISONIC:
-kpeak36		peak		a_36	
-kpeak37		peak		a_37	
-kpeak38		peak		a_38	
-kpeak39		peak		a_39	
-kpeak40		peak		a_40	
-kpeak41		peak		a_41	
-kpeak42		peak		a_42	
-kpeak43		peak		a_43	
-kpeak44		peak		a_44	
-kpeak45		peak		a_45	
-kpeak46		peak		a_46	
-kpeak47		peak		a_47	
-kpeak48		peak		a_48
 
-		printk		iprinttime, kpeak36, 0
-		printk		iprinttime, kpeak37, 3
-		printk		iprinttime, kpeak38, 6
-		printk		iprinttime, kpeak39, 9
-		printk		iprinttime, kpeak40, 12
-		printk		iprinttime, kpeak40, 15
-		printk		iprinttime, kpeak41, 18
-		printk		iprinttime, kpeak42, 21
-		printk		iprinttime, kpeak43, 24
-		printk		iprinttime, kpeak44, 27
-		printk		iprinttime, kpeak45, 30
-		printk		iprinttime, kpeak46, 33
-		printk		iprinttime, kpeak47, 36
-		printk		iprinttime, kpeak48, 39
+		printk		iprinttime, kEncodedPeaks[36], 0
+		printk		iprinttime, kEncodedPeaks[37], 3
+		printk		iprinttime, kEncodedPeaks[38], 6
+		printk		iprinttime, kEncodedPeaks[39], 9
+		printk		iprinttime, kEncodedPeaks[40], 12
+		printk		iprinttime, kEncodedPeaks[40], 15
+		printk		iprinttime, kEncodedPeaks[41], 18
+		printk		iprinttime, kEncodedPeaks[42], 21
+		printk		iprinttime, kEncodedPeaks[43], 24
+		printk		iprinttime, kEncodedPeaks[44], 27
+		printk		iprinttime, kEncodedPeaks[45], 30
+		printk		iprinttime, kEncodedPeaks[46], 33
+		printk		iprinttime, kEncodedPeaks[47], 36
+		printk		iprinttime, kEncodedPeaks[48], 39
 		endif
 
 		if		giorder	= 7	|| gimethod == 0	then	; process Ambisonic 7th order / vbap
 
 ; 7th ORDER AMBISONIC: 
-kpeak49		peak		a_49	
-kpeak50		peak		a_50	
-kpeak51		peak		a_51	
-kpeak52		peak		a_52	
-kpeak53		peak		a_53	
-kpeak54		peak		a_54	
-kpeak55		peak		a_55	
-kpeak56		peak		a_56	
-kpeak57		peak		a_57	
-kpeak58		peak		a_58	
-kpeak59		peak		a_59	
-kpeak60		peak		a_60	
-kpeak61		peak		a_61	
-kpeak62		peak		a_62	
-kpeak63		peak		a_63	
 
-		printk		iprinttime, kpeak49, 0
-		printk		iprinttime, kpeak50, 3
-		printk		iprinttime, kpeak51, 6
-		printk		iprinttime, kpeak52, 9
-		printk		iprinttime, kpeak53, 12
-		printk		iprinttime, kpeak54, 15
-		printk		iprinttime, kpeak55, 18
-		printk		iprinttime, kpeak56, 21
-		printk		iprinttime, kpeak57, 24
-		printk		iprinttime, kpeak58, 27
-		printk		iprinttime, kpeak59, 30
-		printk		iprinttime, kpeak60, 33
-		printk		iprinttime, kpeak61, 36
-		printk		iprinttime, kpeak62, 39
-		printk		iprinttime, kpeak63, 42
+		printk		iprinttime, kEncodedPeaks[49], 0
+		printk		iprinttime, kEncodedPeaks[50], 3
+		printk		iprinttime, kEncodedPeaks[51], 6
+		printk		iprinttime, kEncodedPeaks[52], 9
+		printk		iprinttime, kEncodedPeaks[53], 12
+		printk		iprinttime, kEncodedPeaks[54], 15
+		printk		iprinttime, kEncodedPeaks[55], 18
+		printk		iprinttime, kEncodedPeaks[56], 21
+		printk		iprinttime, kEncodedPeaks[57], 24
+		printk		iprinttime, kEncodedPeaks[58], 27
+		printk		iprinttime, kEncodedPeaks[59], 30
+		printk		iprinttime, kEncodedPeaks[60], 33
+		printk		iprinttime, kEncodedPeaks[61], 36
+		printk		iprinttime, kEncodedPeaks[62], 39
+		printk		iprinttime, kEncodedPeaks[63], 42
 		endif
 
 
@@ -51565,29 +51369,31 @@ kpeak63		peak		a_63
 ;	********************************************************************************************************
 
 ; calculate the maximum peak of all channels
-kpeak_max	max		kpeak0, kpeak1, kpeak2, kpeak3, kpeak4, kpeak5, kpeak6, kpeak7, kpeak8, kpeak9, kpeak10, kpeak11, kpeak12, kpeak13, kpeak14, kpeak15, kpeak16, kpeak17, kpeak18, kpeak19, kpeak20, kpeak21, kpeak22, kpeak23, kpeak24, kpeak25, kpeak26, kpeak27, kpeak28, kpeak29, kpeak30, kpeak31, kpeak32, kpeak33, kpeak34, kpeak35, kpeak36, kpeak37, kpeak38, kpeak39, kpeak40, kpeak41, kpeak42, kpeak43, kpeak44, kpeak45, kpeak46, kpeak47, kpeak48, kpeak49, kpeak50, kpeak51, kpeak52, kpeak53, kpeak54, kpeak55, kpeak56, kpeak57, kpeak58, kpeak59, kpeak60, kpeak61, kpeak62, kpeak63
+kpeak_max maxarray kEncodedPeaks
 kpeak_encscale	divz		1, kpeak_max, 1					; calculate scaling factor
 		printks		"Scaling encoded files with %f is recomended\\n", iprinttime, kpeak_encscale ; print scaling factor for encoded files
 
 ; observation of amplitude in a_0 (W)
 ktimes		times								; absolute time in seconds
-		if		gimethod = 1		then			; only for FuMa-mode
-kpeak_w		peak		a_0 * 1.4142					; observe peak of normalized aw (FuMa)
-		else								; for VBAP and ACN-mode
-kpeak_w		peak		a_0						; observe peak of Sn3d-normalized a_0
-		printk		1, kpeak_w, 36					; print peak0 every second
-		endif
+aWMeter[] init 1
+kWPeak[] init 1
+iWScale = (gimethod == 1 ? 1.4142 : 1)
+aWMeter[0] = a_0 * iWScale
+spatial_peak kWPeak, aWMeter, 1
+if gimethod != 1 then
+  printk 1, kWPeak[0], 36
+endif
 isrsec		=		1 / sr						; calculate length of one sample [s]
 iksmpssec	=		ksmps * isrsec					; calculate length of one k-cycle [s]
 iksmpssec3	=		iksmpssec * 3					; calculate length of three k-cycles [s]
 kcycle		=		(ktimes - int(ktimes))				; calculate a cycling inrement of ktimes of one second duraton (+ one k-cycle)
 
-		if		kpeak_w		>	1	then
-		printks  	"\\t\\t\\t\\t\\t\\t\\t\\t*************************** peak ACN_0/W = %f\\n", 1, kpeak_w	; print peak_w every second
+		if		kWPeak[0]		>	1	then
+		printks  	"\\t\\t\\t\\t\\t\\t\\t\\t*************************** peak ACN_0/W = %f\\n", 1, kWPeak[0]	; print peak_w every second
 		endif
 
 		if		kcycle > iksmpssec && 	kcycle < iksmpssec3	then	; if time is at 1st k-cycle every second
-kpeak_w		=		0						; clear accumulation of kpeak_w
+kWPeak[0]		=		0						; clear accumulation of kWPeak[0]
 		endif
 		if		gienc_dec    == 0	goto	exit		; just write peaks without writing soundfiles
 
@@ -51823,8 +51629,27 @@ multichannelfile_7thorderAMBIX_enc:						; write one single ACN Sn3D (Ambix) enc
 ;	********************************************************************************************************
 
 decode:
+kDecodedPeaks[] init 8
 		if		gimethod	=	2		then
-aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq	Ambix_to_FuMa_conversion	a_0, a_1, a_2, a_3, a_4, a_5, a_6, a_7, a_8, a_9, a_10, a_11, a_12, a_13, a_14, a_15 ; convert ambix (ACN, Sn3D) to FuMa
+  aAmbix[] fillarray a_0, a_1, a_2, a_3, a_4, a_5, a_6, a_7, \
+                     a_8, a_9, a_10, a_11, a_12, a_13, a_14, a_15
+  aFuMa[] = AmbixToFuMa(aAmbix)
+  aw = aFuMa[0]
+  ax = aFuMa[1]
+  ay = aFuMa[2]
+  az = aFuMa[3]
+  ar = aFuMa[4]
+  as = aFuMa[5]
+  at = aFuMa[6]
+  au = aFuMa[7]
+  av = aFuMa[8]
+  ak = aFuMa[9]
+  al = aFuMa[10]
+  am = aFuMa[11]
+  an = aFuMa[12]
+  ao = aFuMa[13]
+  ap = aFuMa[14]
+  aq = aFuMa[15]
 
 		elseif		gimethod	=	1		then
 
@@ -51885,12 +51710,12 @@ achnl_1, achnl_2		Binaural_Decode_3rd_order	aw, ax, ay, az, ar, as, at, au, av, 
 peak_2:
 
 ; PEAK DETECTING
-kpeak_1		peak		achnl_1
-kpeak_2		peak		achnl_2	
+aStereoMeter[] fillarray achnl_1, achnl_2
+spatial_peak kDecodedPeaks, aStereoMeter, 2
 
-		printk		iprinttime, kpeak_1, 0
-		printk		iprinttime, kpeak_2, 3
-kpeak_max	max		kpeak_1, kpeak_2				; calculate the maximum peak of all channels
+		printk		iprinttime, kDecodedPeaks[0], 0
+		printk		iprinttime, kDecodedPeaks[1], 3
+kpeak_max maxarray kDecodedPeaks
 
 
 		goto		output						; stereo live output
@@ -51904,17 +51729,15 @@ achnl_1, achnl_2, achnl_3, achnl_4	Square_Decode_2nd_order_CO	aw, ax, ay, av	; s
 
 ; PEAK DETECTING
 
-kpeak_1		peak		achnl_1	
-kpeak_2		peak		achnl_2	
-kpeak_3		peak		achnl_3	
-kpeak_4		peak		achnl_4	
-kpeak_max	max		kpeak_1, kpeak_2, kpeak_3, kpeak_4		; calculate the maximum peak of all channels
+aSquareMeter[] fillarray achnl_1, achnl_2, achnl_3, achnl_4
+spatial_peak kDecodedPeaks, aSquareMeter, 4
+kpeak_max maxarray kDecodedPeaks
 
 
-		printk		iprinttime, kpeak_1,0
-		printk		iprinttime, kpeak_2,3
-		printk		iprinttime, kpeak_3,6
-		printk		iprinttime, kpeak_4,9
+		printk		iprinttime, kDecodedPeaks[0],0
+		printk		iprinttime, kDecodedPeaks[1],3
+		printk		iprinttime, kDecodedPeaks[2],6
+		printk		iprinttime, kDecodedPeaks[3],9
 	
 
 		if		gienc_dec    == 0	goto 	output			; no writing of a soundfile
@@ -52027,26 +51850,20 @@ multichannelfile_oct1:
 
 ; PEAK DETECTING
 peak_8:
-kpeak_1		peak		achnl_1	
-kpeak_2		peak		achnl_2	
-kpeak_3		peak		achnl_3	
-kpeak_4		peak		achnl_4	
-kpeak_5		peak		achnl_5	
-kpeak_6		peak		achnl_6	
-kpeak_7		peak		achnl_7	
-kpeak_8		peak		achnl_8	
+aEightMeter[] fillarray achnl_1, achnl_2, achnl_3, achnl_4, achnl_5, achnl_6, achnl_7, achnl_8
+spatial_peak kDecodedPeaks, aEightMeter, 8
 
-		printk		iprinttime, kpeak_1, 0
-		printk		iprinttime, kpeak_2, 3
-		printk		iprinttime, kpeak_3, 6
-		printk		iprinttime, kpeak_4, 9
-		printk		iprinttime, kpeak_5, 12
-		printk		iprinttime, kpeak_6, 15
-		printk		iprinttime, kpeak_7, 18
-		printk		iprinttime, kpeak_8, 21
+		printk		iprinttime, kDecodedPeaks[0], 0
+		printk		iprinttime, kDecodedPeaks[1], 3
+		printk		iprinttime, kDecodedPeaks[2], 6
+		printk		iprinttime, kDecodedPeaks[3], 9
+		printk		iprinttime, kDecodedPeaks[4], 12
+		printk		iprinttime, kDecodedPeaks[5], 15
+		printk		iprinttime, kDecodedPeaks[6], 18
+		printk		iprinttime, kDecodedPeaks[7], 21
 
 
-kpeak_max	max		kpeak_1, kpeak_2, kpeak_3, kpeak_4, kpeak_5, kpeak_6, kpeak_7, kpeak_8		; calculate the maximum peak of all channels
+kpeak_max maxarray kDecodedPeaks
 
 
 

@@ -288,6 +288,8 @@ PUBLIC int32_t csoundModuleInit(CSOUND *csound)
     int32_t status = csound->AppendOpcodes(csound, localops, sizeof(localops) / sizeof(*localops));
     status |= spatial_doppler_register(csound);
     status |= spatial_vdelay_register(csound);
+    status |= spatial_distance_register(csound);
+    status |= spatial_output_register(csound);
     return status;
 }
 

@@ -46,9 +46,7 @@ gains against an unmodified baseline.
      so opcodes are `0dbfs`-invariant.
    - Use `IS_ASIG_ARG` / `IS_KSIG_ARG` when accepting `x`-rate inputs, guard
      against non-finite inputs, and flush denormals in recursive state.
-4. **Never break existing targets**: Always build and run all CTest suites
-   (`juno60vcf`, `juno60vcf_research`, `spatial`, `spatial_reverb`,
-   `spatial_reflections`, `spatial_decoders`, `spatial_coordinates`) after every change.
+4. **Never break existing targets**: Build and run the complete CTest suite.
 
 ---
 
@@ -70,6 +68,8 @@ spatial/
     coordinates.c                    # Shared init- and control-rate Cartesian conversion
     doppler.c                        # Smoothed linear Doppler with preallocated history
     vdelay.c                         # Vectorized write-side variable delay
+    distance.c                       # Low-pass filter with level matching
+    output.c                         # Array DC blocking and running peak meters
   tests/
     check_spatial.py                 # Per-channel renders, full-score checks and benchmarks
     check_reverb.py                  # Wet tap impulses, directional projection and bus semantics
@@ -77,6 +77,9 @@ spatial/
     check_decoders.py                # Decoder basis signals and live speaker routes
     check_coordinates.py             # Axes, poles, wrap, input limits and fixture origin
     check_doppler.py                 # Sample parity against the Csound opcodes
+    check_distance.py                # Low-pass and level-matching parity
+    check_output.py                  # Array filter and peak parity
+    check_phase4.py                  # Conversion, output routes and full-score timing
     profile_doppler.py               # Reference pitch probes and full-score benchmark
   research/
     README.md                        # Research index
@@ -220,8 +223,8 @@ keeps two silent padding channels. The original ZAK routes remain in
 
 ## 5. Phased Implementation Plan
 
-The direct encoder, global reverb, matrix projection and Ambisonic early
-reflections are implemented. Phase 4 covers the remaining output paths.
+The direct encoder, global reverb, matrix projection, Ambisonic early
+reflections and Phase 4 output paths are implemented.
 
 ### Phase 1 — Higher-Order Ambisonics Encoder (ACN/SN3D 0–7 & FuMa 0–3)
 
@@ -375,10 +378,12 @@ that dispatches on the existing init-time setting.
 [Doppler interfaces](../README.md#doppler-opcodes)
 [Full-score parity and timing](../README.md#full-score-with-doppler-enabled)
 
-- **Remaining in Phase 4**:
-  - Distance conditioning (`butterlp` + `balance2`)
-  - `Ambix_to_FuMa_conversion` (`L5145–5179`)
-  - `instr 32000` per-channel `dcblock2` and `peak` blocks
+All 22 spatializers use `spatial_distance_filter` for the low-pass and
+level matching after Doppler. Instrument 32000 uses a fixed AmbiX-to-FuMa
+matrix with the legacy gains at the decode boundary. Array DC blocking
+and peak detection retain the selected channel counts, per-channel
+filter state, and encoded and decoded meter behavior.
+[Phase 4 parity and timing](../README.md#phase-4-output-parity-and-benchmark)
 
 ### Out of Scope for `spatial` C Library (Tracked for Future Template Refactor)
 - **Per-grain `chnget`/`chnset` & `schedule` orchestration**: Each grain creates
