@@ -1,0 +1,23 @@
+add_library(spatial MODULE src/spatial.c)
+target_compile_features(spatial PRIVATE c_std_99)
+target_include_directories(spatial SYSTEM PRIVATE "${CSOUND_INCLUDE_DIR}")
+if(NOT MSVC)
+  target_compile_options(spatial PRIVATE -Wall -Wextra -Wpedantic)
+  target_link_libraries(spatial PRIVATE m)
+endif()
+set_target_properties(spatial PROPERTIES PREFIX "")
+if(APPLE)
+  set_target_properties(spatial PROPERTIES SUFFIX ".dylib")
+endif()
+
+install(TARGETS spatial
+  LIBRARY DESTINATION "${PLUGIN_INSTALL_DIR}"
+  RUNTIME DESTINATION "${PLUGIN_INSTALL_DIR}")
+
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  find_program(CSOUND_EXECUTABLE csound REQUIRED)
+  add_test(NAME spatial
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_spatial.py"
+            "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
+endif()

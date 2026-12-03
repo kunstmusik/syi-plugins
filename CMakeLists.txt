@@ -68,3 +68,4 @@ message(STATUS "Opcode libraries will install to: ${PLUGIN_INSTALL_DIR}")
 
 include(CTest)
 add_subdirectory(juno60vcf)
+add_subdirectory(spatial)

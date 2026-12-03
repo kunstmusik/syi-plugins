@@ -1,0 +1,366 @@
+# `spatial` Opcode Library — Agent Handoff & Implementation Plan
+
+This document is the self-contained handoff guide for continuing development of
+the **spatial** Csound 7 native opcode plugin library in `syi-plugins`. It
+summarizes the plugin, repository conventions, verified findings from
+[ANALYSIS.md](ANALYSIS.md), known quirks in the baseline CSD, the bus migration
+strategy, and concrete specs for Phases 1–4.
+
+---
+
+## 1. Mission & Repository Rules
+
+### Objective
+Optimize Jan Jacob Hofmann's **SpatialGranulator** environment by progressively
+replacing high-cost Csound User-Defined Opcodes (UDOs) and macro expansions with
+native Csound 7 C opcodes in `spatial/`, while preserving musical/mathematical
+equivalence (except where fixing documented bugs) and verifying parity and CPU
+gains against an unmodified baseline.
+
+### Non-Negotiable Constraints
+1. **Keep SpatialGranulator source `.blue` files outside this repository.**
+   Compile them into CSD via `blue-cli`. Keep
+   `spatial/research/fixtures/` strictly `.csd` (enforced by
+   [check_spatial.py](../tests/check_spatial.py)).
+2. **Two-CSD progressive workflow**:
+   - [fixtures/baseline.csd](fixtures/baseline.csd): Unmodified `blue-cli`
+     disk-mode output (`sr = 48000`, `ksmps = 10`, `nchnls = 2`, `0dbfs = 1`,
+     54,911 lines, 2,677,743 bytes) compiled from
+     `SpatialGranulator_template_1.2.0-grouped-test.blue`. **Never hand-edit
+     this file.**
+   - [fixtures/native.csd](fixtures/native.csd): Progressive native-opcode port
+     derived from `baseline.csd`, loaded with Csound's `--opcode-lib` flag.
+     Replace one DSP unit per phase, update the checklist in its header comment,
+     and benchmark/compare against `baseline.csd`.
+3. **Csound 7 C99 plugin standards** (follow
+   [juno60vcf.c](../../juno60vcf/src/juno60vcf.c) conventions):
+   - Pure C99 (`c_std_99`), compiling with zero warnings under
+     `-Wall -Wextra -Wpedantic`.
+   - Zero third-party dependencies — standard C + `libm` only.
+   - `#include "csdl.h"` and `#if CS_VERSION != 7` guard; use `cs_float` for
+     Csound opcode audio/control arguments and `cs_double` for internal DSP
+     state and math (`csound_types.h`).
+   - Respect sample-accurate boundaries (`GetLocalSr(&p->h)`,
+     `GetLocalKsmps(&p->h)`, `GetKsmpsOffset(&p->h)`, `GetEarlySmps(&p->h)`).
+   - Scale signal-dependent thresholds/levels with `csound->Get0dBFS(csound)`
+     so opcodes are `0dbfs`-invariant.
+   - Use `IS_ASIG_ARG` / `IS_KSIG_ARG` when accepting `x`-rate inputs, guard
+     against non-finite inputs, and flush denormals in recursive state.
+4. **Never break existing targets**: Always build and run all CTest suites
+   (`juno60vcf`, `juno60vcf_research`, `spatial`) after every change.
+
+---
+
+## 2. Current State & Workspace Map
+
+### Repository Layout
+```text
+CMakeLists.txt                       # Registers juno60vcf and spatial; CTest enabled
+README.md                            # Root build/install docs + library table
+juno60vcf/                           # Reference Csound 7 plugin implementation & tests
+spatial/
+  CMakeLists.txt                     # Builds spatial.dylib MODULE; registers CTest 'spatial'
+  README.md                          # Library overview, build & native.csd run instructions
+  src/
+    spatial.c                        # Ambisonic encoder and in-place mixer
+  tests/
+    check_spatial.py                 # Per-channel reference renders, integration checks and benchmark
+  research/
+    README.md                        # Research index
+    ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
+    PLAN.md                          # This handoff plan
+    fixtures/
+      baseline.csd                   # Unmodified blue-cli output from 1.2.0 template
+      native.csd                     # Progressive port of the direct Ambisonic signal path
+```
+
+### Module entry point
+
+Register the two encoder forms through one `OENTRY` table and `LINKAGE`.
+Both share coefficient generation and the channel-vector loop. Add separate C
+files when a subsequent phase introduces a different DSP unit.
+
+### Build & Verify Commands
+From the repository root:
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+Target-only build/test:
+```sh
+cmake --build build --target spatial --parallel
+ctest --test-dir build -R '^spatial$' --output-on-failure
+```
+> [!NOTE]
+> **macOS sandbox note**: Csound 7 headers and `CsoundLib64.framework` live in
+> `~/Library/Frameworks/CsoundLib64.framework` (outside the workspace).
+> `cmake` configure, `cmake --build`, and `ctest` execution of `/usr/local/bin/csound`
+> require read/dyld access outside the workspace sandbox on macOS.
+
+### Regenerating `baseline.csd` (If a Newer `.blue` Template Arrives)
+`blue-cli` is built locally in the adjacent `blue3` checkout and `/usr/local/bin/cmask`
+is installed for the project's `External` sound objects:
+```sh
+node /Users/stevenyi/work/blue3/packages/blue-cli/dist/blue-cli.cjs compile \
+  -p /path/to/SpatialGranulator_template_X.Y.Z.blue \
+  -o spatial/research/fixtures/baseline.csd
+```
+
+---
+
+## 3. Summary of 1.2.0 Audit & Residual Quirks to Handle
+
+Six of the eight bugs originally identified in `1.1.9` are fixed in
+[fixtures/baseline.csd](fixtures/baseline.csd) (see [ANALYSIS.md §4](ANALYSIS.md)
+for exact line numbers). Keep these remaining quirks in mind when designing
+native opcodes and parity tests:
+
+1. **`Ambix_Encoding_High_Order_Blending_zak` (`L5825–6302`) — sawtooth math + `reinit` + `printk`**:
+   - Author relaxed `printk` from `0.1` to `0.5` (`L5835–5836`), kept
+     `print iorder` (`L5845`), and added `rireturn` (`L6299`), **but** both
+     `printk` lines still sit between `cycle:` (`L5829`) and
+     `if iorder != korder then reinit cycle` (`L5839–5841`), resetting the
+     `printk` timer on order changes.
+   - **Important mathematical quirk**: In the UDO (`L5831–5832`, `L5872–5876`,
+     etc.), `kfade = frac(korder)` and `iorder = int(korder)`, and order `iorder`
+     is scaled by `kfade` **only when `kfade != 0`**. When `korder` rises across
+     an integer (e.g. `1.9 -> 2.0 -> 2.1`), order 1 jumps to `1.0` at `2.0` and
+     order 2 drops to `0.1` at `2.1` — a sawtooth discontinuity — and `instr 101`
+     computes `korder = (giorder + 1) * korderfact + iorder * (1 - korderfact)`
+     (`L8556`, `L9503`).
+   - **Native C design**: Use clean continuous order weights for each order
+     `l >= 1`: `w(l) = clamp(kOrder - (l - 1), 0.0, 1.0)`. That is smooth across
+     every integer boundary (`0.0 -> 1.0` as `kOrder` crosses `[l-1, l]`) with
+     zero `reinit` and zero console prints. At 1.5 the legacy weights for
+     degrees 1 and 2 are 0.5 and 0. The native weights are 1 and 0.5.
+     Use `giorder` as the interpolation endpoint in the port so a transition
+     to seventh order ends at 7.
+2. **Residual truncated $\pi$ & `kx = 0.01` clamping**:
+   - `$M_PI` was adopted in `XYZ_Conversion_*` and `*_Early_Reflections_zak`,
+     but `Diff_Reflection` (`L6342–6343, L6355`) and `Spec_Reflection`
+     (`L6521–6522, L6537`) still use `3.1415` and `6.2831`.
+   - `XYZ_Conversion_*` and early-reflection UDOs retain `kx = 0.01` clamping
+     and `cosinv`/`sininv` formulas. Native C should use exact `atan2`/`hypot`
+     (optionally documenting the tiny axis difference in parity tests).
+3. **`Spatial_Global_Reverb_2_0` (`L7515–7833`) 96 kHz prime duplicate**:
+   - In `delaytime96000:`, `idel15` (`L7640`) and `idel16` (`L7641`) both use
+     `3613.000/sr`. Rates other than `44100`, `48000`, and `96000` fall through
+     to the 44.1 kHz sample-count table. Native C should fix the duplicate prime
+     and scale/choose distinct primes for arbitrary sample rates.
+4. **Full-score reference audio.** Supply deterministic audio for all five
+   score assets in a temporary `SSDIR`: `fox.wav`, `soundin.110`,
+   `fwavblnk.aiff`, `twopeaks.aiff`, and `marmstk1.wav`. Csound can return
+   success after a failed GEN01 load. Check its diagnostics, frame count,
+   signal energy and sample differences. This score exercises first-order FuMa
+   with early reflections disabled. Test higher orders before stereo decoding.
+
+---
+
+## 4. Architecture & Incremental Bus Migration (`a[]` vs ZAK)
+
+### Public audio type
+
+Use one-dimensional Csound `a[]` arrays. Native opcodes can read and write
+contiguous channel vectors through `ARRAYDAT.data` and its `arrayMemberSize`
+byte stride. A 50-voice, 64-channel comparison on arm64 placed a fixed-layout
+native type within about 2% of the array at block sizes 10 and 64. Accumulating
+directly avoids a separate multichannel output buffer and summation per grain.
+Keep precomputed geometry and filter state private to the opcode.
+
+Set channel capacity at init. Use the SDK type lookup
+`csound->GetType(csound, "a")` and check the shape before writing. The mixer
+declares `WI` (writes to input) so Csound can order concurrent global-bus
+access. Writers and the bus use the same local block size. Writers leave
+samples outside their active interval alone. The final consumer reads and
+clears the bus once per block with Csound's `clear`.
+
+### Incremental Bridge in `native.csd`
+Because `baseline.csd` uses `zakinit 70, 1` (`L106`: channels `0..63` for
+Ambisonics/VBAP, channel `70` for global reverb send) across 22 spatializer
+instruments (`100–109`, `200–209`, `300`, `400`), `instr 30000`, and `instr 32000`,
+migrate [fixtures/native.csd](fixtures/native.csd) incrementally without a
+flag-day rewrite:
+
+1. Declare `gaAmbi[] init 64` (and optionally `gaRevSend init 0`) in global
+   orchestra of `native.csd`.
+2. In `instr 32000` (`L53838+`), combine `gaAmbi[i]` with `zar(i)` while any
+   ZAK producers remain, and run `clear gaAmbi` alongside `zacl 0, 70`.
+3. Each phase replaces one subsystem in `native.csd` to write into `gaAmbi[]`.
+   Retire ZAK after migrating early reflections, VBAP speaker slots 1–18,
+   the mono reverb send on slot 70 and the global reverb return.
+
+### Source Organization & Opcode Naming
+- Keep `spatial/src/spatial.c` as the module entry point (`OENTRY localops[]` +
+  `LINKAGE`) and split implementations by domain as the library grows (e.g.,
+  `ambix.c`, `fdn_reverb.c`, `early_refl.c`, `coords.c`), adding them to
+  `add_library(spatial MODULE ...)` in [spatial/CMakeLists.txt](../CMakeLists.txt).
+- Use the `spatial_` prefix for public opcodes.
+
+---
+
+## 5. Phased Implementation Plan
+
+The encoder and mixer are implemented in Phase 1. The next target is the
+global reverb. In an earlier arm64 profiling run the 16-second stock score
+took 3.44 CPU seconds. Bypassing the FDN while retaining its projection took
+2.50 seconds. Omitting the whole reverb instrument took 2.10 seconds.
+
+### Phase 1 — Higher-Order Ambisonics Encoder (ACN/SN3D 0–7 & FuMa 0–3)
+
+All 22 direct-sound writers now use the native mixer. The 16-second stock
+score matches the baseline to `1.11e-16` in stereo. A separate seventh-order
+render with diffuse and specular reflections enabled matched across all 64
+channels before decoding, with a maximum absolute error of `3.46e-10`. The
+stock score's median CPU time was 3.539 seconds with the UDO and 3.421 seconds
+with the native mixer, within the run-to-run spread. On the 50-voice score
+the reference UDO + ZAK used 4.856 CPU seconds, the returned
+array plus summation used 0.753 seconds, and the in-place mixer used 0.498
+seconds. See the
+[benchmark configuration and measurements](../README.md#50-voice-benchmark).
+
+- **Replaces in `baseline.csd`**:
+  - `Ambix_Encoding_High_Order_zak` (`L5456–5824`)
+  - `Ambix_Encoding_High_Order_Blending_zak` (`L5825–6302`)
+  - `FuMa_Encoding_2nd_3rd_Order_zak` (`L5353–5421`)
+- **Opcode interfaces**:
+  - `aOut[] spatial_ambix_enc aSig, kAzim, kElev, kOrder [, iFormat, iSmooth, iMaxOrder]`
+    (overwrites `aOut[0..N-1]`)
+  - `spatial_ambix_enc_mix aBus[], aSig, kAzim, kElev, kOrder [, iFormat, iSmooth, iMaxOrder]`
+    (accumulates `+=` directly into `aBus[0..N-1]` — primary workhorse for
+    per-grain encoding)
+  - Parameters:
+    - `kAzim`, `kElev`: degrees (matching UDOs), k-rate.
+    - `kOrder`: `0 .. 7` (`iFormat = 0` ACN/SN3D, default) or `0 .. 3`
+      (`iFormat = 1` FuMa). Fractional `kOrder` smoothly weights order `l` by
+      `clamp(kOrder - (l - 1), 0, 1)`.
+    - `iMaxOrder` fixes the number of output channels to `(iMaxOrder+1)^2`.
+      By default the returned array uses the format maximum. The mixer uses
+      the largest complete order that fits the supplied bus and format.
+      Explicit maxima must fit. Reject out-of-range controls. Overwrite clears
+      inactive channels and the mixer preserves contributions from other sources.
+    - `iSmooth` defaults to 1. Start at the first direction immediately, then
+      linearly ramp changed gains across the active samples of the block.
+      Use 0 for stepped UDO parity and for timing equivalent work.
+- **C Implementation**:
+  - Compute azimuth harmonics `(cos(m*A), sin(m*A))` for `m = 1..7` via angle
+    addition recurrence from a single `sin(A), cos(A)` pair.
+  - Compute associated Legendre polynomials `P_l^m(sin E)` via standard upward
+    recurrence using `sin(E)` and `cos(E)` (zero `pow()` calls).
+  - Multiply by compile-time SN3D (or FuMa) normalization constants; for FuMa,
+    apply the exact channel ordering (`W, X, Y, Z, R, S, T, U, V, K..Q`) and
+    gains matching `bformenc1` / `Ambix_to_FuMa_conversion` (`W = 1/sqrt(2)`, etc.).
+  - Guard `GetKsmpsOffset` / `GetEarlySmps`.
+- **Verification**:
+  - Parity tests in [check_spatial.py](../tests/check_spatial.py) comparing
+    against `Ambix_Encoding_High_Order_zak` (all orders `0..7`, cardinal +
+    oblique azimuth/elevation including poles `±90°` and `180°`) and
+    `FuMa_Encoding_2nd_3rd_Order_zak` (`0..3`), plus `ksmps` 1/10/32/100,
+    fractional order sweep smoothness, `0dbfs`, and invalid arg errors.
+  - Benchmark (`--benchmark`): 50 simultaneous 7th-order voices vs UDO.
+  - Progressive swap in `native.csd` (direct encoder calls in `instr 100–400`
+    writing to `gaAmbi[]` + bridge in `instr 32000`).
+
+### Phase 2 — Multichannel FDN and configurable projection
+- **Replaces in `baseline.csd`**:
+  - `Spatial_Global_Reverb_2_0` (`L7515–7833`, `setksmps 1`)
+  - `$GLOBALREVERBENCODING(1..22)` (`L4925–5144`, `L53795–53816`)
+  - Remove dead `Spatial_Global_Reverb` (`L7229–7514`) in `native.csd`.
+- Return the wet taps as `a[]`. Apply a caller-supplied static matrix with
+  one row per destination and one column per tap. The template's 22 directions
+  form the first preset. The same taps can feed stereo or a custom speaker array.
+- **C Implementation**:
+  - Householder 22-line FDN: `apj = (2.0 / 22.0) * sum(y[0..21])`, feedback
+    input `x[n] + apj - y[i]`.
+  - Delay lengths: exact prime tables for `44100` (`L7569–7594`) and `48000`
+    (`L7596–7622`), deduplicated `96000` primes (fixing `idel15 == idel16 == 3613`
+    at `L7640–7641`), and automatic nearest-prime scaling for any other `sr`.
+  - Allocate compact circular delay buffers sized only to
+    `max_delay_samples + mod_headroom + 4` (~400 KB total at 48 kHz vs ~8.45 MB
+    for 22× 1s `delayr`).
+  - Replicate the 22 `randi` modulators (`L7675–7700`) with linear delay
+    interpolation (`deltapi`-equivalent) and 22 one-pole `tone` lowpass filters
+    in the feedback loop. For pole `p = 2 - cos(w) - sqrt((2-cos(w))^2 - 1)`,
+    the recursion is `y[n] = (1-p) * x[n] + p * y[n-1]`.
+  - Build the template's `(iOrder+1)^2 × 22` matrix at init from directions
+    `iA1..iA22` and `iE1..iE22` (`L53707–53759`). The projection opcode
+    accumulates `aBus[c] += sum_i(M[c][i] * y[i])` from the wet tap array,
+    replacing the 22 macro calls.
+- **Verification**:
+  - Impulse-response decay rate (RT60), spectral rolloff, and per-channel
+    Ambisonic energy balance parity vs `Spatial_Global_Reverb_2_0` +
+    `$GLOBALREVERBENCODING` (FuMa and ACN/SN3D, orders `0..3`).
+  - Compare unmodulated impulse timing at each tap before measuring the
+    modulated response and the full-score CPU time.
+
+### Phase 3 — 6-Wall Shoebox Early Reflections Engine (Diffuse + Specular)
+- **Replaces in `baseline.csd`**:
+  - `Diffuse_Early_Reflections_zak` (`L6420–6468`) + 6× `Diff_Reflection` (`L6303–6419`)
+  - `Specular_Early_Reflections_zak` (`L6602–6660`) + 6× `Spec_Reflection` (`L6469–6601`)
+- **Proposed Opcodes**:
+  - `spatial_early_ref_mix aBus[], aSig, kAzim, kElev, kDist, iFront, iSide, iCeil, iDamp, iHighDamp, iLfBoost, iUnit, iOrder [, iMode, iMethod]`
+    (`iMode`: diffuse / specular / combined 12-tap).
+- **C Implementation**:
+  - Apply the common high-frequency loss once. Preserve a separate filtered
+    history per wall. Each wall's distance-dependent `tone`, `pareq` and
+    `balance` feed its variable delay. Moving these filters after a shared
+    delay changes which coefficients a moving source's samples experience.
+  - For each of the 6 walls (`±front`, `±side`, `±ceiling`): compute exact
+    reflection point (diffuse wall projection or specular image-source ratio),
+    `atan2`/`hypot` reflection `(Aref, Eref)` and path delay `kdel`, one-pole
+    `portk`-equivalent smoothing on `kdel`, read the filtered history with
+    cubic interpolation, then apply gain and accumulate into `aBus[]`.
+    Match the diffuse paths' third-order cap and test a moving source.
+- **Verification**:
+  - Unit tests verifying reflection delay times, directional encoding onto the
+    correct wall angles (`kAref, kEref`), and energy/filter parity against the
+    corrected 1.2.0 UDOs, plus multi-grain CPU & memory benchmark.
+
+### Phase 4 — Coordinate/Doppler Helpers & `instr 32000` Output/Decoder Utilities
+- **Replaces in `baseline.csd`**:
+  - `XYZ_Conversion_k_time` (`L5209–5253`) & `XYZ_Conversion_i_time` (`L5254–5300`)
+  - Distance conditioning / Doppler (`doppler`, 1024-pt `vdelayxw` when `gidoppler == 2`, `butterlp` + `balance2`)
+  - `Ambix_to_FuMa_conversion` (`L5145–5179`)
+  - Fixed CO/SH matrix decoders (`Stereo_Decode`, `Square_Decode_2nd_order_CO`,
+    `Cube_Decode_2nd_order_CO/SH`, `Octagon1_Decode_2nd_order_CO/SH`, and the
+    12-speaker CO/SH matrix inside `Binaural_Decode_2nd_order`)
+  - `instr 32000` 64-channel `dcblock2` / `peak` / `zacl` loops
+- **Completion Milestone**: Retire `zakinit` / `zar` / `zawm` / `zacl` from
+  [fixtures/native.csd](fixtures/native.csd) once `instr 32000` reads
+  `gaAmbi[]` directly.
+
+### Out of Scope for `spatial` C Library (Tracked for Future Template Refactor)
+- **Per-grain `chnget`/`chnset` & `schedule` orchestration**: Each grain creates
+  ~40 unique string channels (`gi_instance`) and spawns up to 10 sub-instruments.
+  Optimizing that requires refactoring the Blue instrument template rather than
+  DSP opcodes.
+- **SH-domain binaural decoding**: Replacing 12× / 8× `hrtfstat` + `delay` in
+  `Binaural_Decode_2nd_order` / `Binaural_Decode_3rd_order` with SH-domain
+  HRIR convolution can be evaluated after Phase 4.
+
+---
+
+## 6. Per-Phase Verification Checklist
+
+Before closing any phase:
+1. **Unit & parity tests**: Expand [check_spatial.py](../tests/check_spatial.py)
+   (Python 3 stdlib only, isolated `CS_USER_PLUGINDIR` / `OPCODE7DIR` /
+   `OPCODE7DIR64`, 64-bit floating-point renders, `--benchmark` flag mirroring
+   [check_juno60vcf.py](../../juno60vcf/tests/check_juno60vcf.py)).
+2. **Full-CSD parity & speedup**: Render both
+   [fixtures/baseline.csd](fixtures/baseline.csd) and
+   [fixtures/native.csd](fixtures/native.csd) with all five temporary input
+   assets, compare finite non-silent audio, and record timing for the relevant
+   workload. Keep the opt-in 50-voice benchmark separate from correctness.
+3. **Update docs & checklists**:
+   - Update the replacement checklist in [fixtures/native.csd](fixtures/native.csd).
+   - Update [spatial/README.md](../README.md) with opcode signatures, usage
+     examples and benchmark notes, and keep the root
+     [library table](../../README.md) current.
+4. **Full build & CTest pass**:
+   ```sh
+   cmake --build build --parallel
+   ctest --test-dir build --output-on-failure
+   ```
+   Confirm zero compiler warnings, 100% CTest pass (`juno60vcf`,
+   `juno60vcf_research`, `spatial`), and CSD-only spatial fixtures.
