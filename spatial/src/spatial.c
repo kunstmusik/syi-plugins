@@ -1,13 +1,12 @@
 /* Native Csound 7 Ambisonic encoders. */
 #include "spatial.h"
+#include "reflections.h"
 #include <math.h>
 #include <string.h>
 
 #if CS_VERSION != 7
 #error "spatial requires the Csound 7 plugin SDK"
 #endif
-
-enum { MAX_ORDER = 7, MAX_CHANNELS = 64 };
 
 typedef struct {
     OPDS h;
@@ -16,13 +15,13 @@ typedef struct {
     cs_float *signal, *azimuth, *elevation, *order, *format, *smooth, *max_order;
     int mix, fuma, smoothing, capacity_order, active_channels, bank;
     cs_double last_azimuth, last_elevation, last_order;
-    cs_double gains[2][MAX_CHANNELS];
+    cs_double gains[2][SPATIAL_MAX_CHANNELS];
     AUXCH mono;
 } ENCODER;
 
 /* SN3D normalization for unphased associated Legendre polynomials:
    sqrt((2 - delta(m,0)) * (l-m)! / (l+m)!). */
-static const cs_double sn3d[MAX_ORDER + 1][MAX_ORDER + 1] = {
+static const cs_double sn3d[SPATIAL_MAX_ORDER + 1][SPATIAL_MAX_ORDER + 1] = {
     {1.0},
     {1.0, 1.0000000000000000},
     {1.0, 0.57735026918962573, 0.28867513459481287},
@@ -38,8 +37,8 @@ static int channel_count(int order)
     return (order + 1) * (order + 1);
 }
 
-static int direction_gains(cs_double *out, cs_double azimuth, cs_double elevation,
-                           cs_double order, int fuma)
+int spatial_direction_gains(cs_double *out, cs_double azimuth, cs_double elevation,
+                            cs_double order, int fuma)
 {
     static const int fuma_acn[] = {0, 3, 1, 2, 6, 7, 5, 8, 4, 12, 13, 11, 14, 10, 15, 9};
     static const cs_double fuma_scale[] = {
@@ -110,7 +109,7 @@ static int32_t encoder_init(CSOUND *csound, ENCODER *p, int mix)
     p->mix = mix;
     p->fuma = (int)*p->format;
     p->smoothing = (int)*p->smooth;
-    int maximum = p->fuma ? 3 : MAX_ORDER;
+    int maximum = p->fuma ? 3 : SPATIAL_MAX_ORDER;
     if (requested != -1) {
         if (!isfinite(requested) || requested < 0 || requested > maximum || requested != floor(requested))
             return csound->InitError(csound, "spatial encoder: invalid iMaxOrder for this format");
@@ -183,7 +182,7 @@ static int32_t encoder_perf(CSOUND *csound, ENCODER *p)
                         az != p->last_azimuth || el != p->last_elevation;
     if (changed) {
         p->bank ^= 1;
-        p->active_channels = direction_gains(p->gains[p->bank], az, el, order, p->fuma);
+        p->active_channels = spatial_direction_gains(p->gains[p->bank], az, el, order, p->fuma);
         p->last_azimuth = az;
         p->last_elevation = el;
         p->last_order = order;
@@ -223,7 +222,7 @@ static int32_t ambix_matrix_init(CSOUND *csound, AMBIX_MATRIX *p)
     ARRAYDAT *out = p->matrix;
     const cs_double order = *p->order, format = *p->format;
     if ((format != 0 && format != 1) || !isfinite(order) || order != floor(order) ||
-        order < 0 || order > (format ? 3 : MAX_ORDER))
+        order < 0 || order > (format ? 3 : SPATIAL_MAX_ORDER))
         return csound->InitError(csound, "spatial_ambix_matrix: invalid integer order or format");
     if (az->dimensions != 1 || el->dimensions != 1 || !az->data || !el->data ||
         !az->sizes || !el->sizes || az->sizes[0] < 1 || az->sizes[0] != el->sizes[0])
@@ -247,8 +246,8 @@ static int32_t ambix_matrix_init(CSOUND *csound, AMBIX_MATRIX *p)
     out->sizes[0] = rows;
     out->sizes[1] = columns;
     for (int c = 0; c < columns; ++c) {
-        cs_double gains[MAX_CHANNELS];
-        direction_gains(gains, az->data[c], el->data[c], order, (int)format);
+        cs_double gains[SPATIAL_MAX_CHANNELS];
+        spatial_direction_gains(gains, az->data[c], el->data[c], order, (int)format);
         for (int r = 0; r < rows; ++r) out->data[(size_t)r * columns + c] = (cs_float)gains[r];
     }
     return OK;
@@ -264,7 +263,10 @@ static OENTRY localops[] = {
     {.opname = "spatial_matrix_mix", .dsblksiz = sizeof(SPATIAL_MATRIX_MIX), .flags = WI, .outypes = "",
      .intypes = "a[]a[]i[][]", .init = (SUBR)spatial_matrix_init, .perf = (SUBR)spatial_matrix_perf},
     {.opname = "spatial_ambix_matrix", .dsblksiz = sizeof(AMBIX_MATRIX), .outypes = "i[][]",
-     .intypes = "i[]i[]io", .init = (SUBR)ambix_matrix_init}
+     .intypes = "i[]i[]io", .init = (SUBR)ambix_matrix_init},
+    {.opname = "spatial_early_ref_mix", .dsblksiz = sizeof(SPATIAL_REFLECTIONS), .flags = WI,
+     .outypes = "", .intypes = "a[]akkkiiiiiiiijoo",
+     .init = (SUBR)spatial_reflections_init, .perf = (SUBR)spatial_reflections_perf}
 };
 
 LINKAGE

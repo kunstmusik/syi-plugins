@@ -1,7 +1,8 @@
 # spatial
 
-Native Csound 7 opcodes for Ambisonic encoding, reverberation and multichannel
-mixing. Audio moves between the opcodes as one-dimensional `a[]` arrays.
+Native Csound 7 opcodes for Ambisonic encoding, early reflections,
+reverberation and multichannel mixing. Audio moves between the opcodes as
+one-dimensional `a[]` arrays.
 
 ## Ambisonic encoders
 
@@ -108,6 +109,36 @@ The reverb reproduces the 44.1 and 48 kHz reference delay tables. At 96 kHz
 tap 16 uses 3617 samples, correcting the reference's duplicate of tap 15
 at 3613. Other rates scale the 48 kHz delays and select distinct nearby primes.
 
+## Shoebox early reflections
+
+```csound
+spatial_early_ref_mix aBus[], aSig, kAzimuth, kElevation, kDistance, iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit, iOrder [, iMode, iFormat, iMaxDist]
+```
+
+The listener sits at the center of a rectangular room. The three wall
+distances are positive half-dimensions in room units, and `iUnit` is meters
+per room unit. Angles use the encoder's degree conventions. `kDistance` is
+the source radius in room units. `iDamp` scales the reflected signal,
+`iHighDampHz` sets wall high-frequency loss, and `iLfBoost` scales the
+distance-dependent low shelf.
+
+- Mode 0 adds six diffuse paths, mode 1 six specular paths, and mode 2
+  (the default) adds both. Format 0 (default) is ACN/SN3D and format 1
+  is FuMa. Diffuse paths write through third order, or through the requested
+  order when lower. Specular paths can write through seventh order in ACN.
+- The bus must already have enough channels for the chosen format, order and
+  mode, and use the caller's local `ksmps`. The opcode adds only reflected
+  sound. Use the encoder for the direct source and keep the note active while
+  the reflection tail plays.
+- Delays use 345 m/s, 100 ms half-time smoothing, and cubic interpolation.
+  A nonzero `iMaxDist` sets a maximum source radius for the note, allowing
+  smaller wall histories. Moving beyond that bound raises a performance
+  error. The default zero accepts any source radius and uses the reference's
+  200 ms delay rings and long-delay wrap.
+- Wall directions use `atan2` with full-precision angles. On and near the
+  axes, the native path can differ from the UDOs because the UDOs displaced
+  coordinates by 0.01 and used rounded angle constants.
+
 ## Build and verify
 
 From the repository root, follow the [build instructions](../README.md#build):
@@ -127,15 +158,23 @@ ctest --test-dir build --output-on-failure
 
 The tests compare every encoder channel and all 22 wet taps to the original
 UDOs. They check impulse arrivals, decay, high-frequency energy, and each tap's
-projection onto every channel through third order. The full-score test runs
-the original score, a reference with the macro coefficients scoped by tap,
-and the native fixture, all with the same deterministic temporary audio.
+projection onto every channel through third order. The early-reflection tests
+check static impulses, moving sources, and bounded delay storage. The
+full-score test runs the original score, a reference with the macro
+coefficients scoped by tap, and the native fixture using the same
+deterministic temporary audio.
+
+For off-axis sources, maximum absolute error versus the original reflection
+UDOs was `3.98e-7` for static impulses and `1.54e-7` for moving sources.
+With the same exact angle math in the reference, those errors fell to
+`1.10e-11` and `3.50e-11`.
 
 On the double-precision build the 22 modulated impulse responses matched
 within `1.59e-11`. At feedback 0.7, modulation 1 and cutoff 5 kHz, both
 responses gave a 0.633-second RT60 estimate. With the projection corrected,
-maximum absolute error was `3.65e-8` in the 16-second stereo render and
-`3.46e-10` in the 64-channel reflection scene. The stereo render differed
+maximum absolute error was `3.65e-8` in the 16-second stereo render. The
+64-channel scene with native reflections matched the reference with corrected
+axis geometry to `3.75e-10`. The stereo render differed
 from the unmodified baseline by a peak of `0.045108` at `0dbfs=1`.
 
 ## 50-voice benchmark
@@ -157,6 +196,33 @@ and a Release plugin build. The speedup compares CPU time on this encoder worklo
 | Reference UDO + ZAK | 4.856 s | 8.253 s | 1.00× |
 | `spatial_ambix_enc` + array addition | 0.753 s | 1.392 s | 6.45× |
 | `spatial_ambix_enc_mix` | 0.498 s | 0.757 s | 9.75× |
+
+## Early-reflection benchmark
+
+```sh
+python3 -B spatial/tests/check_reflections.py build/spatial/spatial.dylib --benchmark
+```
+
+The scene has 50 moving voices, both reflection paths enabled, and a
+64-channel ACN/SN3D bus. It renders four seconds at 48 kHz and `ksmps=10`
+with one performance thread and disk output disabled. The harness checks
+output parity before timing three interleaved runs per path. Peak RSS is for
+the whole Csound process. The separate delay-storage figure covers only the
+12 per-voice rings.
+
+Measured on macOS arm64 with a Release plugin and Csound 7.0 double
+samples. The bounded run declares `iMaxDist=1.2` for a trajectory whose
+maximum source radius is 1.18 room units.
+
+| Reflection path | CPU time | Wall time | Peak RSS | Delay storage for 50 voices |
+| --- | ---: | ---: | ---: | ---: |
+| Reference UDOs + ZAK | 98.524 s | 102.263 s | 135.0 MiB | 43.95 MiB |
+| Native, default 200 ms history | 4.576 s | 4.893 s | 64.1 MiB | 43.95 MiB |
+| Native, bounded source radius | 4.373 s | 4.497 s | 30.4 MiB | 10.46 MiB |
+
+The default native configuration was 21.5× faster by CPU time for this
+scene. With bounded history, CPU time fell to 4.373 seconds (22.5× speedup)
+and peak process RSS was 77% lower than the UDO render.
 
 ## Full-score benchmark
 
@@ -188,7 +254,9 @@ projection in the native-encoder control saved 1.327 CPU seconds per score.
 ## Progressive native CSD
 
 The progressive fixture uses the in-place mixer for the direct sound in all
-22 spatializers. Instrument 30000 reads the mono send from ZAK channel 70 and
+22 spatializers. Their Ambisonic reflections also write to that bus when
+enabled with `gidiffref` and `gispecref`. VBAP reflections use the fixture's
+speaker routing. Instrument 30000 reads the mono send from ZAK channel 70 and
 projects the wet taps into the same array. Instrument 32000 combines that
 array with the remaining ZAK signals before decoding.
 

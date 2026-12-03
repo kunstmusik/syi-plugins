@@ -4,7 +4,7 @@
 #include "csdl.h"
 #include "arrays.h"
 
-enum { REVERB_TAPS = 22 };
+enum { REVERB_TAPS = 22, SPATIAL_MAX_ORDER = 7, SPATIAL_MAX_CHANNELS = 64 };
 
 typedef struct {
     cs_float *buffer;
@@ -40,5 +40,7 @@ int32_t spatial_reverb_init(CSOUND *, SPATIAL_REVERB *);
 int32_t spatial_reverb_perf(CSOUND *, SPATIAL_REVERB *);
 int32_t spatial_matrix_init(CSOUND *, SPATIAL_MATRIX_MIX *);
 int32_t spatial_matrix_perf(CSOUND *, SPATIAL_MATRIX_MIX *);
+int spatial_direction_gains(cs_double *out, cs_double azimuth, cs_double elevation,
+                            cs_double order, int fuma);
 
 #endif

@@ -119,6 +119,29 @@ def corrected_reverb_reference(baseline):
     return baseline.replace(macro, fixed)
 
 
+def corrected_reflection_reference(baseline):
+    """Change only the old angle math and its coordinate clamps."""
+    for name in ("Diff_Reflection", "Spec_Reflection"):
+        original = udo(baseline, name)
+        body = re.sub(r"^(kref[xyz])[ \t]*=[^\n]*\?[^\n]*0\.01[^\n]*$", "", original, flags=re.M)
+        angles = """kEref = taninv2(krefz, sqrt(krefx^2 + krefy^2))
+kAref = taninv2(krefy, krefx)
+kAref = (kAref <= 0 ? kAref + 2 * $M_PI : kAref)
+"""
+        body, count = re.subn(r"(?ms)^kxref[ \t]*=.*?(?=^kDdiff[ \t]*=)", angles, body)
+        assert count == 1, name
+        body = (body.replace("6.2831", "(2 * $M_PI)")
+                .replace("1.5707", "($M_PI / 2)")
+                .replace("57.295779513", "(180 / $M_PI)"))
+        baseline = baseline.replace(original, body)
+    for name in ("Diffuse_Early_Reflections_zak", "Specular_Early_Reflections_zak"):
+        original = udo(baseline, name)
+        body, count = re.subn(r"^kx[ \t]*=[^\n]*0\.01[^\n]*$", "", original, flags=re.M)
+        assert count == 1, name
+        baseline = baseline.replace(original, body.replace("0.01745329252", "($M_PI / 180)"))
+    return baseline
+
+
 def reference_udos():
     baseline = (FIXTURES / "baseline.csd").read_text()
     return [udo(baseline, name) for name in REFERENCE_NAMES]
@@ -331,7 +354,7 @@ def fixture_parity(engine):
     assert change > 1e-4, "the fixture must distribute the 22 wet taps"
     print(f"PASS 16-second stereo render, error vs corrected UDO {error:.3g}, "
           f"peak change from original projection {change:.5g}", flush=True)
-    ref = reflected_fixture(engine, reference, native=False)
+    ref = reflected_fixture(engine, corrected_reflection_reference(reference), native=False)
     assert len(ref) == 64 * RATE and max(map(abs, ref[63::64])) > 0.01
     error = compare(ref, reflected_fixture(engine, port, native=True), 64, 2e-6, "reflected ACN scene")
     print(f"PASS 64-channel fixture with both reflection paths, maximum absolute error {error:.3g}",

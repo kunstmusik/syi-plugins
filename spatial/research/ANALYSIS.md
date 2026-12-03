@@ -146,7 +146,10 @@ estimate below predates the discovery of shared macro coefficients.
   - Each of the 12 reflection UDOs allocates its own 200 ms `vdelay3` buffer (`12 × 9600 × 8 B ≈ 922 KB/grain` at 48 kHz, or **~46 MB across 50 simultaneous grains**), runs a k-cycle-1 `reinit` pass for `portk`, executes `tone` + `pareq` + `balance` + `portk` + `interp` + `vdelay3` + full Cartesian→spherical trig, and then invokes the full Ambisonics/VBAP encoder (`12×` per grain).
   - Note: in `Diffuse_Early_Reflections_zak` and `Specular_Early_Reflections_zak`, the wall geometry and high-frequency `tone` filter are applied to the shared mono source before the 6 walls, and `Diff_Reflection`/`Spec_Reflection` run independent delay taps and wall filters on that same mono signal.
 - **Native C optimization**:
-  - Replace all 6 diffuse taps (and/or all 6 specular taps, or a combined 12-tap shoebox early-reflection opcode) with **one shared circular delay buffer** per grain (cutting delay memory by 6×–12×), analytic cubic/linear fractional-delay interpolation, integrated `portk`-style delay smoothing (no `reinit`), biquad/one-pole wall filters, and **fused Ambisonic encoding** into the grain/global bus.
+  - The native opcode shares the common input filter and level reference
+    across both paths, then keeps a separate delay history for each wall and
+    path. This retains the existing order of the wall filters and delay while
+    moving sources. A bounded source radius allows smaller delay rings.
 
 ---
 
@@ -265,7 +268,9 @@ minor remaining items noted below for when those units are ported to C):
    - Benchmark against `Spatial_Global_Reverb_2_0` (`setksmps 1`) + `$GLOBALREVERBENCODING(1..22)` in `baseline.csd` vs `native.csd`, and verify decay/spectrum/channel energy parity.
 
 3. **Phase 3 — 6-Wall Shoebox Early Reflections (`spatial_early_reflections`)**
-   - Implement diffuse + specular 6-wall early reflections with a single shared delay buffer, integrated delay smoothing (no `reinit`), wall absorption/LF-boost filtering, and fused Ambisonic encoding into `a[]`.
+   - The native implementation combines diffuse and specular 6-wall early
+     reflections with independent filtered delay histories, delay smoothing
+     and Ambisonic encoding into `a[]`.
    - Verify reflection azimuth/elevation response and parity against the corrected 1.2.0 `Diffuse_Early_Reflections_zak` / `Specular_Early_Reflections_zak` UDOs.
 
 4. **Phase 4 — Coordinate/Doppler & Output Decoder Utilities**

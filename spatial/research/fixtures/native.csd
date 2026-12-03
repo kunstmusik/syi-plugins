@@ -12,6 +12,7 @@
 ;
 ; Native replacements applied so far:
 ;   Direct ACN/SN3D and FuMa encoding in instruments 100–109, 200–209, 300 and 400.
+;   Diffuse and specular Ambisonic reflections also accumulate in gaAmbi.
 ;   Instrument 30000 projects each native wet tap at its own template direction.
 ;   Instrument 32000 sums that bus with the remaining ZAK sources.
 ; ============================================================================
@@ -8238,26 +8239,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -9181,26 +9179,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -10124,26 +10119,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -11067,26 +11059,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -12010,26 +11999,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -12953,26 +12939,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -13896,26 +13879,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -14839,26 +14819,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -15782,26 +15759,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -16725,26 +16699,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -17710,26 +17681,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -18695,26 +18663,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -19680,26 +19645,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -20665,26 +20627,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -21650,26 +21609,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -22635,26 +22591,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -23620,26 +23573,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -24605,26 +24555,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -25590,26 +25537,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -26575,26 +26519,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder	; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -27176,26 +27117,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref				; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling				; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 
@@ -27728,26 +27666,23 @@ asig		balance2	afilt, asig					; balance output of filtering
 
 
 ; ******************************************************************************
-; DIFFUSE  EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
+; DIFFUSE AND SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
 ; ******************************************************************************
 
 
 diffref:
-if	gidiffref 	==  0  	 	goto 	specref	; skip (switch off) the diffuse reflections ||	kcontrol	==  0
-		
-		Diffuse_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
-		
-
-
-; ******************************************************************************
-; SPECULAR EARLY REFLECTIONS 	conceived and coded 1999-2001 by Jan Jacob Hofmann, using the Furse-Malham-Set (FMH) of encoding equations.
-; ******************************************************************************
-
-
-specref:
-if	gispecref 	==  0		goto 	scaling ; skip (switch off) the specular reflections ||	kcontrol	==  0 
-		 
-		Specular_Early_Reflections_zak	asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder		; read in UDO
+if gimethod == 0 then
+  if gidiffref != 0 then
+    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+  if gispecref != 0 then
+    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+  endif
+elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+  iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
+  iReflectionFormat = (gimethod == 1 ? 1 : 0)
+  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+endif
 		
 
 

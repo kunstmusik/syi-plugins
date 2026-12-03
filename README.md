@@ -6,7 +6,7 @@ README, CMake target, source, examples, and tests.
 | Library | Description | Csound |
 | --- | --- | --- |
 | [juno60vcf](juno60vcf/README.md) | Juno-60 four-pole lowpass filter with nonlinear resonance feedback | 7 |
-| [spatial](spatial/README.md) | ACN/SN3D and FuMa encoders, a 22-tap feedback delay network reverb, and multichannel matrix mixing | 7 |
+| [spatial](spatial/README.md) | Ambisonic encoding, shoebox early reflections, 22-tap reverb, and multichannel matrix mixing | 7 |
 
 ## Build
 

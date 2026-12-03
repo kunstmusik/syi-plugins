@@ -47,7 +47,8 @@ gains against an unmodified baseline.
    - Use `IS_ASIG_ARG` / `IS_KSIG_ARG` when accepting `x`-rate inputs, guard
      against non-finite inputs, and flush denormals in recursive state.
 4. **Never break existing targets**: Always build and run all CTest suites
-   (`juno60vcf`, `juno60vcf_research`, `spatial`, `spatial_reverb`) after every change.
+   (`juno60vcf`, `juno60vcf_research`, `spatial`, `spatial_reverb`,
+   `spatial_reflections`) after every change.
 
 ---
 
@@ -65,9 +66,11 @@ spatial/
     spatial.c                        # Opcode registration, Ambisonic encoder and matrix builder
     reverb.c                         # 22-line modulated feedback delay network
     matrix.c                         # Caller-supplied matrix projection into an audio bus
+    reflections.c                    # Moving diffuse and specular shoebox reflections
   tests/
     check_spatial.py                 # Per-channel renders, full-score checks and benchmarks
     check_reverb.py                  # Wet tap impulses, directional projection and bus semantics
+    check_reflections.py             # Static and moving parity, CPU and peak RSS benchmark
   research/
     README.md                        # Research index
     ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
@@ -196,8 +199,9 @@ flag-day rewrite:
 2. In `instr 32000` (`L53838+`), combine `gaAmbi[i]` with `zar(i)` while any
    ZAK producers remain, and run `clear gaAmbi` alongside `zacl 0, 70`.
 3. Each phase replaces one subsystem in `native.csd` to write into `gaAmbi[]`.
-   Retire ZAK after migrating early reflections, VBAP speaker slots 1–18,
-   and the mono reverb send on slot 70. The global reverb return now uses the array.
+   Ambisonic direct sound, early reflections and the reverb return now share
+   the array. Retire ZAK after migrating VBAP speaker slots 1–18 and the mono
+   reverb send on slot 70.
 
 ### Source Organization & Opcode Naming
 - Keep `spatial/src/spatial.c` as the module entry point (`OENTRY localops[]` +
@@ -210,8 +214,8 @@ flag-day rewrite:
 
 ## 5. Phased Implementation Plan
 
-The direct encoder, global reverb and matrix projection are implemented.
-Phase 3 covers early reflections.
+The direct encoder, global reverb, matrix projection and Ambisonic early
+reflections are implemented. Phase 4 covers the remaining output paths.
 
 ### Phase 1 — Higher-Order Ambisonics Encoder (ACN/SN3D 0–7 & FuMa 0–3)
 
@@ -295,28 +299,33 @@ native encoder with native reverb and projection took 2.022 seconds. The
 maximum sample difference from the corrected UDO stereo render was `3.65e-8`.
 [Results and reproduction commands](../README.md#full-score-benchmark)
 
-### Phase 3 — 6-Wall Shoebox Early Reflections Engine (Diffuse + Specular)
-- **Replaces in `baseline.csd`**:
-  - `Diffuse_Early_Reflections_zak` (`L6420–6468`) + 6× `Diff_Reflection` (`L6303–6419`)
-  - `Specular_Early_Reflections_zak` (`L6602–6660`) + 6× `Spec_Reflection` (`L6469–6601`)
-- **Proposed Opcodes**:
-  - `spatial_early_ref_mix aBus[], aSig, kAzim, kElev, kDist, iFront, iSide, iCeil, iDamp, iHighDamp, iLfBoost, iUnit, iOrder [, iMode, iMethod]`
-    (`iMode`: diffuse / specular / combined 12-tap).
-- **C Implementation**:
-  - Apply the common high-frequency loss once. Preserve a separate filtered
-    history per wall. Each wall's distance-dependent `tone`, `pareq` and
-    `balance` feed its variable delay. Moving these filters after a shared
-    delay changes which coefficients a moving source's samples experience.
-  - For each of the 6 walls (`±front`, `±side`, `±ceiling`): compute exact
-    reflection point (diffuse wall projection or specular image-source ratio),
-    `atan2`/`hypot` reflection `(Aref, Eref)` and path delay `kdel`, one-pole
-    `portk`-equivalent smoothing on `kdel`, read the filtered history with
-    cubic interpolation, then apply gain and accumulate into `aBus[]`.
-    Match the diffuse paths' third-order cap and test a moving source.
-- **Verification**:
-  - Unit tests verifying reflection delay times, directional encoding onto the
-    correct wall angles (`kAref, kEref`), and energy/filter parity against the
-    corrected 1.2.0 UDOs, plus multi-grain CPU & memory benchmark.
+### Phase 3 — Six-wall diffuse and specular early reflections
+
+`spatial_early_ref_mix` replaces the Ambisonic calls to
+`Diffuse_Early_Reflections_zak` and `Specular_Early_Reflections_zak` in
+all 22 spatializers. It computes either six-path family or both together
+and accumulates into `gaAmbi[]`. The existing VBAP branches still call the
+reference UDOs. Diffuse paths preserve the third-order cap. Specular paths
+use the configured order.
+
+The common high-frequency loss is shared. Each path applies its
+distance-dependent lowpass, low shelf and level matching before writing to
+its own delay history. This preserves the timing of filter changes for
+moving sources. Delay smoothing starts at the first calculated position,
+then follows the reference half-time. A bounded source radius can reduce
+history storage without sharing or moving path filters.
+
+The tests cover direct comparisons with the legacy geometry and separate
+comparisons with a reference that only changes the axis and angle math.
+The reflection-enabled fixture compares all 64 ACN channels before decoding.
+The stock score has both paths disabled, so Phase 3 uses its own moving
+50-voice benchmark with diffuse and specular paths enabled.
+
+The benchmark used 98.524 CPU seconds with the UDOs and 4.576 seconds
+with the native mixer and the same 200 ms histories. Bounding the source
+radius reduced delay storage from 43.95 to 10.46 MiB across all 50 voices
+and peak process RSS from 135.0 MiB in the UDO run to 30.4 MiB.
+[Results and reproduction command](../README.md#early-reflection-benchmark)
 
 ### Phase 4 — Coordinate/Doppler Helpers & `instr 32000` Output/Decoder Utilities
 - **Replaces in `baseline.csd`**:
@@ -365,4 +374,5 @@ Before closing any phase:
    ctest --test-dir build --output-on-failure
    ```
    Confirm zero compiler warnings, 100% CTest pass (`juno60vcf`,
-   `juno60vcf_research`, `spatial`, `spatial_reverb`), and CSD-only spatial fixtures.
+   `juno60vcf_research`, `spatial`, `spatial_reverb`, `spatial_reflections`),
+   and CSD-only spatial fixtures.

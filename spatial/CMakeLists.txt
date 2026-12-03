@@ -1,4 +1,4 @@
-add_library(spatial MODULE src/spatial.c src/reverb.c src/matrix.c)
+add_library(spatial MODULE src/spatial.c src/reverb.c src/matrix.c src/reflections.c)
 target_compile_features(spatial PRIVATE c_std_99)
 target_include_directories(spatial SYSTEM PRIVATE "${CSOUND_INCLUDE_DIR}")
 if(NOT MSVC)
@@ -22,5 +22,8 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
   add_test(NAME spatial_reverb
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_reverb.py"
+            "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
+  add_test(NAME spatial_reflections
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_reflections.py"
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
 endif()
