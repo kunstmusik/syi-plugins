@@ -50,8 +50,10 @@ Its spatial audio processing executes across three tiers:
    - Reads ZAK channel `70` (`zar 70`), feeds the 22-delay-line FDN UDO
      `Spatial_Global_Reverb_2_0` (running internally at `setksmps 1`), and
      expands the `$GLOBALREVERBENCODING(1..22)` macro 22 times to encode each
-     icosahedron tap into ZAK channels `0..15` (FuMa or ACN/SN3D up to 3rd
-     order).
+     tap into ZAK channels `0..15` (FuMa or ACN/SN3D up to 3rd order).
+     The expansions share i-rate coefficient variables, so the baseline
+     sends all 22 taps downward. The native fixture gives each tap its own
+     direction, as verified with separate impulses.
 
 3. **Decoding & Output Unit (1 always-on instance: `instr 32000`)**
    - `DECODING & OUTPUT UNIT, 3rd ORDER AMBISONICS` (`instr 32000`, line 53838).
@@ -99,7 +101,7 @@ Its spatial audio processing executes across three tiers:
 
 ### Hot Macro Expansion
 
-- **`$GLOBALREVERBENCODING(1..22)`** (defined in `baseline.csd` prior to UDOs, expanded **22 times** inside `instr 30000` at lines 53775–53796):
+- **`$GLOBALREVERBENCODING(1..22)`** (defined in `baseline.csd` prior to UDOs, expanded **22 times** inside `instr 30000` at lines 53795–53816):
   For each of the 22 fixed icosahedron directions `(iA1..iA22, iE1..iE22)`, computes up to 16 i-rate spherical-harmonic gains (`0..3` order FuMa or ACN/SN3D), scales `arev1..arev22` into 16 a-rate signals, and dispatches up to 16 `zawm` writes per tap (**up to 352 a-rate multiplies + 352 `zawm` calls per k-cycle**).
 
 ---
@@ -121,7 +123,12 @@ Its spatial audio processing executes across three tiers:
   - Optionally ramp channel gains linearly across `ksmps` frames to eliminate zipper noise on fast-moving grains.
   - Multiply `asig[n]` and accumulate directly into the output bus in one tight inner loop.
 
-#### 2. 22-Line Spatial Global FDN Reverb + Fused Ambisonic Projection
+#### 2. 22-Line Spatial Global FDN Reverb and Ambisonic Projection
+
+The implemented FDN returns its wet taps as an audio array. A separate matrix
+mixer projects them into any caller-defined layout. The original optimization
+estimate below predates the discovery of shared macro coefficients.
+[Implementation and full-score benchmark](../README.md#full-score-benchmark)
 - **Replaces**: `Spatial_Global_Reverb_2_0` (L7515–7833) + 22× `$GLOBALREVERBENCODING(1..22)` in `instr 30000` (and legacy `Spatial_Global_Reverb`).
 - **Why it matters**:
   - `Spatial_Global_Reverb_2_0` forces **`setksmps 1`**, executing `sum`, 22× `randi`, 22× `delayr` / `deltapi` / `delayw`, and 22× `tone` on **every single sample**: ~135 Csound opcode dispatches/sample (~**6.48 million opcode calls/second** at 48 kHz), continuously for the entire duration of the score even when reverb input is silent.

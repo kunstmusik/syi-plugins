@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render and compare the spatial encoders. Pass --benchmark to time 50 moving voices."""
+"""Check spatial rendering and optionally benchmark the encoders or the full score."""
 import argparse
 from array import array
 import math
@@ -18,13 +18,13 @@ RATE = 48000
 REFERENCE_NAMES = ("Ambix_Encoding_High_Order_zak", "FuMa_Encoding_2nd_3rd_Order_zak")
 
 
-def csd(orchestra, score, channels=1, block=10, dbfs=1, sample_accurate=False):
+def csd(orchestra, score, channels=1, block=10, dbfs=1, sample_accurate=False, rate=RATE):
     return f"""<CsoundSynthesizer>
 <CsOptions>
 {'--sample-accurate' if sample_accurate else ''}
 </CsOptions>
 <CsInstruments>
-sr = {RATE}
+sr = {rate}
 ksmps = {block}
 nchnls = {channels}
 0dbfs = {dbfs}
@@ -96,14 +96,32 @@ def compare(reference, actual, channels, tolerance, label):
     return peak_error
 
 
+def udo(source, name):
+    return re.search(rf"^[ \t]*opcode {name},.*?^[ \t]*endop\b", source, re.M | re.S).group()
+
+
+def instrument(source, number):
+    return re.search(rf"^[ \t]*instr {number}\b.*?^[ \t]*endin\b", source, re.M | re.S).group()
+
+
+def reverb_macro(source):
+    return re.search(r"^#define[ \t]+GLOBALREVERBENCODING\(W\).*?^#$", source, re.M | re.S).group()
+
+
+def corrected_reverb_reference(baseline):
+    # The generated macro reuses i-rate variables in one instrument. Give each
+    # expansion its own coefficients while keeping the original equations and FDN.
+    macro = reverb_macro(baseline)
+    names = sorted(set(re.findall(r"^(i\w+)[ \t]*=", macro, re.M)))
+    assert "i_x" in names and "iY3_3" in names
+    pattern = r"\b(?:" + "|".join(names) + r")\b"
+    fixed = re.sub(pattern, lambda match: match[0] + "$W.", macro)
+    return baseline.replace(macro, fixed)
+
+
 def reference_udos():
     baseline = (FIXTURES / "baseline.csd").read_text()
-    definitions = []
-    for name in REFERENCE_NAMES:
-        match = re.search(rf"^[ \t]*opcode {name},.*?^[ \t]*endop\b", baseline, re.M | re.S)
-        assert match, name
-        definitions.append(match.group())
-    return definitions
+    return [udo(baseline, name) for name in REFERENCE_NAMES]
 
 
 def zak_output(channels):
@@ -281,10 +299,8 @@ def make_score_assets(directory):
             out.writeframes(pcm * 12 if name == "fox.wav" else pcm[:1024])
 
 
-def reflected_fixture(engine, native):
+def reflected_fixture(engine, source, native):
     # Use the template's own multichannel output to check the hybrid bus before decoding.
-    fixture = FIXTURES / ("native.csd" if native else "baseline.csd")
-    source = fixture.read_text()
     settings = {"giorder": 7, "gimethod": 2, "gidiffref": 1, "gispecref": 1,
                 "gienc_dec": 2, "giformat": 39}  # encoded output, raw doubles
     for control, value in settings.items():
@@ -302,14 +318,22 @@ def reflected_fixture(engine, native):
 def fixture_parity(engine):
     assert not list(FIXTURES.glob("*.blue")), "Blue source files belong outside the fixtures"
     make_score_assets(engine.directory)
-    ref = engine.audio(FIXTURES / "baseline.csd", native=False)
+    baseline = (FIXTURES / "baseline.csd").read_text()
+    reference = corrected_reverb_reference(baseline)
+    port = (FIXTURES / "native.csd").read_text()
+    ref = engine.audio(reference, native=False)
     assert len(ref) == 2 * RATE * 16 and all(max(map(abs, ref[c::2])) > 0.01 for c in (0, 1))
-    actual = engine.audio(FIXTURES / "native.csd")
-    error = compare(ref, actual, 2, 2e-6, "16-second SpatialGranulator render")
-    print(f"PASS 16-second stereo fixture parity, maximum absolute error {error:.3g}", flush=True)
-    ref = reflected_fixture(engine, native=False)
+    actual = engine.audio(port)
+    error = compare(ref, actual, 2, 2e-6, "16-second score with 22 independent directions")
+    original = engine.audio(FIXTURES / "baseline.csd", native=False)
+    assert len(original) == len(actual) and all(map(math.isfinite, original))
+    change = max(abs(a - b) for a, b in zip(original, actual))
+    assert change > 1e-4, "the fixture must distribute the 22 wet taps"
+    print(f"PASS 16-second stereo render, error vs corrected UDO {error:.3g}, "
+          f"peak change from original projection {change:.5g}", flush=True)
+    ref = reflected_fixture(engine, reference, native=False)
     assert len(ref) == 64 * RATE and max(map(abs, ref[63::64])) > 0.01
-    error = compare(ref, reflected_fixture(engine, native=True), 64, 2e-6, "reflected ACN scene")
+    error = compare(ref, reflected_fixture(engine, port, native=True), 64, 2e-6, "reflected ACN scene")
     print(f"PASS 64-channel fixture with both reflection paths, maximum absolute error {error:.3g}",
           flush=True)
 
@@ -347,23 +371,43 @@ def benchmark(engine, definition):
     assert max(map(abs, ref)) > 0.001
     for mode in modes[1:]:
         compare(ref, engine.audio(dense_score(mode, definition, 0.05)), 64, 2e-6, mode)
+    cases = {m: (dense_score(m, definition, 4), m != modes[0]) for m in modes}
+    time_renders(engine, cases, "50 moving seventh-order voices, 4 seconds")
+
+
+def benchmark_full_score(engine):
+    base = FIXTURES / "baseline.csd"
+    native = FIXTURES / "native.csd"
+    fixed, port = corrected_reverb_reference(base.read_text()), native.read_text()
+    # Keep the corrected geometry when swapping the UDO reverb into the native score.
+    reference = "\n".join((reverb_macro(fixed), udo(fixed, "Spatial_Global_Reverb_2_0"),
+                           instrument(fixed, 30000)))
+    control = port.replace(instrument(port, 30000), reference)
+    compare(engine.audio(fixed, native=False), engine.audio(control), 2, 2e-6, "full-score timing control")
+    time_renders(engine, {"corrected UDO": (fixed, False), "original baseline": (base, False),
+                          "native encoder + UDO": (control, True), "native encoder + reverb": (native, True)},
+                 "16-second stock FuMa score")
+
+
+def time_renders(engine, cases, title):
+    modes = tuple(cases)
     wall = {mode: [] for mode in modes}
     cpu = {mode: [] for mode in modes}
     for first in range(len(modes)):
         for mode in modes[first:] + modes[:first]:
-            elapsed, log = engine.run(dense_score(mode, definition, 4), ["-m128", "-j1", "-n"],
-                                      native=mode != modes[0])
+            source, native = cases[mode]
+            elapsed, log = engine.run(source, ["-m128", "-j1", "-n"], native=native)
             wall[mode].append(elapsed)
             match = re.search(r"Elapsed time at end of performance:.*?CPU:\s*([\d.]+)s", log)
             if match:
                 cpu[mode].append(float(match[1]))
-    print("50 moving seventh-order voices, 4 seconds, 48 kHz, ksmps=10, median of 3 renders")
+    print(f"{title}, 48 kHz, ksmps=10, one thread, median of {len(modes)} renders", flush=True)
     for label, readings in (("wall", wall), ("CPU", cpu)):
-        if all(len(values) == 3 for values in readings.values()):
+        if all(len(values) == len(modes) for values in readings.values()):
             base = statistics.median(readings[modes[0]])
             for mode in modes:
                 elapsed = statistics.median(readings[mode])
-                print(f"  {label:4}  {mode:14} {elapsed:.3f} s   {base / elapsed:.2f}x", flush=True)
+                print(f"  {label:4}  {mode:24} {elapsed:.3f} s   {base / elapsed:.2f}x", flush=True)
 
 
 def main():
@@ -371,6 +415,7 @@ def main():
     parser.add_argument("plugin", type=Path)
     parser.add_argument("csound", nargs="?", default="csound")
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--benchmark-full-score", action="store_true")
     args = parser.parse_args()
     plugin = args.plugin.resolve()
     assert plugin.is_file(), plugin
@@ -385,6 +430,8 @@ def main():
         fixture_parity(engine)
         if args.benchmark:
             benchmark(engine, definitions[0])
+        if args.benchmark_full_score:
+            benchmark_full_score(engine)
     print("All spatial checks passed.", flush=True)
 
 

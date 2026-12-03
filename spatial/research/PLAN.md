@@ -47,7 +47,7 @@ gains against an unmodified baseline.
    - Use `IS_ASIG_ARG` / `IS_KSIG_ARG` when accepting `x`-rate inputs, guard
      against non-finite inputs, and flush denormals in recursive state.
 4. **Never break existing targets**: Always build and run all CTest suites
-   (`juno60vcf`, `juno60vcf_research`, `spatial`) after every change.
+   (`juno60vcf`, `juno60vcf_research`, `spatial`, `spatial_reverb`) after every change.
 
 ---
 
@@ -59,26 +59,29 @@ CMakeLists.txt                       # Registers juno60vcf and spatial; CTest en
 README.md                            # Root build/install docs + library table
 juno60vcf/                           # Reference Csound 7 plugin implementation & tests
 spatial/
-  CMakeLists.txt                     # Builds spatial.dylib MODULE; registers CTest 'spatial'
+  CMakeLists.txt                     # Builds the plugin and registers the spatial tests
   README.md                          # Library overview, build & native.csd run instructions
   src/
-    spatial.c                        # Ambisonic encoder and in-place mixer
+    spatial.c                        # Opcode registration, Ambisonic encoder and matrix builder
+    reverb.c                         # 22-line modulated feedback delay network
+    matrix.c                         # Caller-supplied matrix projection into an audio bus
   tests/
-    check_spatial.py                 # Per-channel reference renders, integration checks and benchmark
+    check_spatial.py                 # Per-channel renders, full-score checks and benchmarks
+    check_reverb.py                  # Wet tap impulses, directional projection and bus semantics
   research/
     README.md                        # Research index
     ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
     PLAN.md                          # This handoff plan
     fixtures/
       baseline.csd                   # Unmodified blue-cli output from 1.2.0 template
-      native.csd                     # Progressive port of the direct Ambisonic signal path
+      native.csd                     # Native direct encoding, global reverb and wet projection
 ```
 
 ### Module entry point
 
-Register the two encoder forms through one `OENTRY` table and `LINKAGE`.
-Both share coefficient generation and the channel-vector loop. Add separate C
-files when a subsequent phase introduces a different DSP unit.
+The `OENTRY` table and `LINKAGE` live in `spatial.c`. The encoder and matrix
+builder share coefficient generation. The FDN and rectangular matrix
+mixer have separate implementations.
 
 ### Build & Verify Commands
 From the repository root:
@@ -90,7 +93,7 @@ ctest --test-dir build --output-on-failure
 Target-only build/test:
 ```sh
 cmake --build build --target spatial --parallel
-ctest --test-dir build -R '^spatial$' --output-on-failure
+ctest --test-dir build -R '^spatial' --output-on-failure
 ```
 > [!NOTE]
 > **macOS sandbox note**: Csound 7 headers and `CsoundLib64.framework` live in
@@ -146,14 +149,20 @@ native opcodes and parity tests:
 3. **`Spatial_Global_Reverb_2_0` (`L7515–7833`) 96 kHz prime duplicate**:
    - In `delaytime96000:`, `idel15` (`L7640`) and `idel16` (`L7641`) both use
      `3613.000/sr`. Rates other than `44100`, `48000`, and `96000` fall through
-     to the 44.1 kHz sample-count table. Native C should fix the duplicate prime
-     and scale/choose distinct primes for arbitrary sample rates.
+     to the 44.1 kHz sample-count table. The native FDN gives tap 16 a
+     3617-sample delay and uses distinct scaled primes at other rates.
 4. **Full-score reference audio.** Supply deterministic audio for all five
    score assets in a temporary `SSDIR`: `fox.wav`, `soundin.110`,
    `fwavblnk.aiff`, `twopeaks.aiff`, and `marmstk1.wav`. Csound can return
    success after a failed GEN01 load. Check its diagnostics, frame count,
    signal energy and sample differences. This score exercises first-order FuMa
    with early reflections disabled. Test higher orders before stereo decoding.
+5. **Wet projection shared the final tap's coefficients.** All 22 expansions
+   of `GLOBALREVERBENCODING` write the same i-rate variable names in instrument
+   30000. Once init finishes, every tap projects straight down. Isolated impulses
+   expose this in both FuMa and ACN. The native fixture gives each tap its own
+   matrix column. For full-score parity the test assigns the original macro's
+   i-rate locals unique names per tap in a temporary copy of the reference.
 
 ---
 
@@ -188,7 +197,7 @@ flag-day rewrite:
    ZAK producers remain, and run `clear gaAmbi` alongside `zacl 0, 70`.
 3. Each phase replaces one subsystem in `native.csd` to write into `gaAmbi[]`.
    Retire ZAK after migrating early reflections, VBAP speaker slots 1–18,
-   the mono reverb send on slot 70 and the global reverb return.
+   and the mono reverb send on slot 70. The global reverb return now uses the array.
 
 ### Source Organization & Opcode Naming
 - Keep `spatial/src/spatial.c` as the module entry point (`OENTRY localops[]` +
@@ -201,10 +210,8 @@ flag-day rewrite:
 
 ## 5. Phased Implementation Plan
 
-The encoder and mixer are implemented in Phase 1. The next target is the
-global reverb. In an earlier arm64 profiling run the 16-second stock score
-took 3.44 CPU seconds. Bypassing the FDN while retaining its projection took
-2.50 seconds. Omitting the whole reverb instrument took 2.10 seconds.
+The direct encoder, global reverb and matrix projection are implemented.
+Phase 3 covers early reflections.
 
 ### Phase 1 — Higher-Order Ambisonics Encoder (ACN/SN3D 0–7 & FuMa 0–3)
 
@@ -262,36 +269,31 @@ seconds. See the
     writing to `gaAmbi[]` + bridge in `instr 32000`).
 
 ### Phase 2 — Multichannel FDN and configurable projection
-- **Replaces in `baseline.csd`**:
-  - `Spatial_Global_Reverb_2_0` (`L7515–7833`, `setksmps 1`)
-  - `$GLOBALREVERBENCODING(1..22)` (`L4925–5144`, `L53795–53816`)
-  - Remove dead `Spatial_Global_Reverb` (`L7229–7514`) in `native.csd`.
-- Return the wet taps as `a[]`. Apply a caller-supplied static matrix with
-  one row per destination and one column per tap. The template's 22 directions
-  form the first preset. The same taps can feed stereo or a custom speaker array.
-- **C Implementation**:
-  - Householder 22-line FDN: `apj = (2.0 / 22.0) * sum(y[0..21])`, feedback
-    input `x[n] + apj - y[i]`.
-  - Delay lengths: exact prime tables for `44100` (`L7569–7594`) and `48000`
-    (`L7596–7622`), deduplicated `96000` primes (fixing `idel15 == idel16 == 3613`
-    at `L7640–7641`), and automatic nearest-prime scaling for any other `sr`.
-  - Allocate compact circular delay buffers sized only to
-    `max_delay_samples + mod_headroom + 4` (~400 KB total at 48 kHz vs ~8.45 MB
-    for 22× 1s `delayr`).
-  - Replicate the 22 `randi` modulators (`L7675–7700`) with linear delay
-    interpolation (`deltapi`-equivalent) and 22 one-pole `tone` lowpass filters
-    in the feedback loop. For pole `p = 2 - cos(w) - sqrt((2-cos(w))^2 - 1)`,
-    the recursion is `y[n] = (1-p) * x[n] + p * y[n-1]`.
-  - Build the template's `(iOrder+1)^2 × 22` matrix at init from directions
-    `iA1..iA22` and `iE1..iE22` (`L53707–53759`). The projection opcode
-    accumulates `aBus[c] += sum_i(M[c][i] * y[i])` from the wet tap array,
-    replacing the 22 macro calls.
-- **Verification**:
-  - Impulse-response decay rate (RT60), spectral rolloff, and per-channel
-    Ambisonic energy balance parity vs `Spatial_Global_Reverb_2_0` +
-    `$GLOBALREVERBENCODING` (FuMa and ACN/SN3D, orders `0..3`).
-  - Compare unmodulated impulse timing at each tap before measuring the
-    modulated response and the full-score CPU time.
+
+Instrument 30000 calls `spatial_global_reverb` for 22 raw filtered wet taps
+and `spatial_matrix_mix` to sum them into `gaAmbi[]`. The static matrix
+has one row per output and one column per input. `spatial_ambix_matrix`
+builds the template's directions at init. The mixer also accepts arbitrary
+rectangular matrices. The native fixture removes both legacy reverb UDOs
+and the projection macro. The original definitions remain in the baseline.
+
+The FDN evaluates the 22-line scattering junction from the preceding sample's
+filtered outputs, using the original deterministic interpolated modulators
+and one-pole feedback damping. At 48 kHz and modulation depth 1 its delay
+rings use 37,864 samples (302,912 bytes with doubles), compared with
+8,448,000 bytes for the original one-second buffers.
+
+The parity tests excite every tap in isolation, check modulated and fixed
+delays against the original UDO at 44.1 and 48 kHz, and measure RT60,
+high-frequency energy and individual tap energies. The projection is checked
+against a separate instance of the reference macro for every direction at
+orders 0–3 in both formats. The full-score benchmark includes a corrected UDO
+control to isolate the cost of the native reverb and projection.
+On the full 16-second score, the corrected UDO path took 3.331 CPU seconds,
+the native encoder with the corrected UDO reverb took 3.349 seconds, and the
+native encoder with native reverb and projection took 2.022 seconds. The
+maximum sample difference from the corrected UDO stereo render was `3.65e-8`.
+[Results and reproduction commands](../README.md#full-score-benchmark)
 
 ### Phase 3 — 6-Wall Shoebox Early Reflections Engine (Diffuse + Specular)
 - **Replaces in `baseline.csd`**:
@@ -363,4 +365,4 @@ Before closing any phase:
    ctest --test-dir build --output-on-failure
    ```
    Confirm zero compiler warnings, 100% CTest pass (`juno60vcf`,
-   `juno60vcf_research`, `spatial`), and CSD-only spatial fixtures.
+   `juno60vcf_research`, `spatial`, `spatial_reverb`), and CSD-only spatial fixtures.

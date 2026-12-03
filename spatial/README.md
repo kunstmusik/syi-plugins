@@ -1,5 +1,10 @@
 # spatial
 
+Native Csound 7 opcodes for Ambisonic encoding, reverberation and multichannel
+mixing. Audio moves between the opcodes as one-dimensional `a[]` arrays.
+
+## Ambisonic encoders
+
 Encode a mono signal into a three-dimensional Ambisonic sound field. Use
 `spatial_ambix_enc` for an independent audio array, or let several sources
 accumulate into one caller-owned bus with `spatial_ambix_enc_mix`.
@@ -51,6 +56,58 @@ endin
 For a local first-order field, use
 `aField[] spatial_ambix_enc aSig, kAzimuth, 0, 1, 0, 1, 1`.
 
+## Reverb and matrix projection
+
+```csound
+aWet[] spatial_global_reverb aSend, iFeedback, iModDepth, iCutoffHz
+spatial_matrix_mix aBus[], aInputs[], iMatrix[][]
+iMatrix[][] spatial_ambix_matrix iAzimuths[], iElevations[], iOrder [, iFormat]
+```
+
+`spatial_global_reverb` returns the 22 filtered wet delay lines in the order
+of the SpatialGranulator reverb. The mono send enters each line. Feedback
+gain (−1 to 1) also sets the gain of the returned taps, so zero gives silence.
+`iModDepth=0` gives fixed delays and 1 gives the reference pitch modulation.
+The modulation excursion must leave at least one sample of delay on every
+line. Cutoff is in Hz, from zero to Nyquist. Each instance starts with empty
+delays and the original 22 deterministic seeds. Keep the instance running
+after the send ends to hear its tail.
+
+`spatial_matrix_mix` adds `sum(iMatrix[row][col] * aInputs[col])` into each
+corresponding bus channel. Supply a finite, rectangular i-rate matrix with
+one column per input and one row per destination. The opcode takes a copy at
+init. The bus may have extra channels, and the input and bus may be the same
+array. Use the same local `ksmps` for both. Clear a shared bus after its last
+reader. Nonfinite source samples contribute silence.
+
+`spatial_ambix_matrix` builds that matrix from a pair of equally sized
+azimuth and elevation arrays in degrees. Its integer order and format use
+the same conventions as the encoder. A custom routing or speaker matrix can
+be supplied directly. For example, this stereo return averages alternate taps
+onto left and right. The output instrument can also mix in the dry sound.
+
+```csound
+nchnls = 2
+instr 1
+  aSend mpulse 0.25, 0
+  aWet[] spatial_global_reverb aSend, 0.7, 1, 5000
+  iStereo[][] init 2, 22
+  iTap = 0
+  while iTap < 22 do
+    iStereo[iTap % 2][iTap] = 1 / 11
+    iTap += 1
+  od
+  aBus[] init 2
+  spatial_matrix_mix aBus, aWet, iStereo
+  out aBus
+  clear aBus
+endin
+```
+
+The reverb reproduces the 44.1 and 48 kHz reference delay tables. At 96 kHz
+tap 16 uses 3617 samples, correcting the reference's duplicate of tap 15
+at 3613. Other rates scale the 48 kHz delays and select distinct nearby primes.
+
 ## Build and verify
 
 From the repository root, follow the [build instructions](../README.md#build):
@@ -58,7 +115,7 @@ From the repository root, follow the [build instructions](../README.md#build):
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target spatial --parallel
-ctest --test-dir build -R '^spatial$' --output-on-failure
+ctest --test-dir build -R '^spatial' --output-on-failure
 ```
 
 To verify all libraries in the repository:
@@ -68,12 +125,18 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The spatial test compares each encoded channel to the original UDOs before
-decoding, checks moving sources and overlapping writers, and renders both full
-fixtures with deterministic temporary samples. The maximum absolute difference
-on a double-precision build was `1.11e-16` in the 16-second stereo score and
-`3.46e-10` across 64 channels in a seventh-order score with both diffuse and
-specular reflections enabled.
+The tests compare every encoder channel and all 22 wet taps to the original
+UDOs. They check impulse arrivals, decay, high-frequency energy, and each tap's
+projection onto every channel through third order. The full-score test runs
+the original score, a reference with the macro coefficients scoped by tap,
+and the native fixture, all with the same deterministic temporary audio.
+
+On the double-precision build the 22 modulated impulse responses matched
+within `1.59e-11`. At feedback 0.7, modulation 1 and cutoff 5 kHz, both
+responses gave a 0.633-second RT60 estimate. With the projection corrected,
+maximum absolute error was `3.65e-8` in the 16-second stereo render and
+`3.46e-10` in the 64-channel reflection scene. The stereo render differed
+from the unmodified baseline by a peak of `0.045108` at `0dbfs=1`.
 
 ## 50-voice benchmark
 
@@ -95,15 +158,46 @@ and a Release plugin build. The speedup compares CPU time on this encoder worklo
 | `spatial_ambix_enc` + array addition | 0.753 s | 1.392 s | 6.45× |
 | `spatial_ambix_enc_mix` | 0.498 s | 0.757 s | 9.75× |
 
-The stock 16-second first-order FuMa score spent much less time in the
-encoder. On the same build its median was 3.539 CPU seconds with ZAK and
-3.421 seconds with the native mixer. The individual timings overlapped.
+## Full-score benchmark
+
+```sh
+python3 spatial/tests/check_spatial.py build/spatial/spatial.dylib --benchmark-full-score
+```
+
+This runs the complete 16-second first-order FuMa score with all five test
+assets. The corrected UDO, native-encoder control and fully native reverb
+all use the same 22 directions. The unmodified baseline measures the original
+single-direction output separately. The harness reports median CPU and wall
+times over four interleaved runs per path, with one Csound performance thread
+and disk output disabled.
+
+Measured on macOS arm64 with Csound 7.0, double samples, a Release build,
+48 kHz and `ksmps=10`.
+
+| Full-score path | CPU time | Wall time |
+| --- | ---: | ---: |
+| Original baseline, shared downward direction | 3.325 s | 3.449 s |
+| UDO encoder and UDO reverb, corrected directions | 3.331 s | 3.434 s |
+| Native encoder and UDO reverb, corrected directions | 3.349 s | 3.475 s |
+| Native encoder, reverb and matrix projection | 2.022 s | 2.117 s |
+
+With the same corrected directions, the full native path used 39% less CPU
+time than the UDO path (1.65× speedup). Replacing only the reverb and
+projection in the native-encoder control saved 1.327 CPU seconds per score.
 
 ## Progressive native CSD
 
 The progressive fixture uses the in-place mixer for the direct sound in all
-22 spatializers. Instrument 32000 combines that array with the remaining ZAK
-signals before decoding. The stock score requires `fox.wav`, `soundin.110`,
+22 spatializers. Instrument 30000 reads the mono send from ZAK channel 70 and
+projects the wet taps into the same array. Instrument 32000 combines that
+array with the remaining ZAK signals before decoding.
+
+In the original orchestra, all 22 reverb macro expansions share their
+i-rate coefficient variables. At performance time every tap uses the last
+point, straight down. The native fixture fixes this by assigning each tap its
+own matrix column and positioning it at its specified azimuth and elevation.
+The wet field uses at most third order, including in higher-order direct scenes.
+The stock score requires `fox.wav`, `soundin.110`,
 `fwavblnk.aiff`, `twopeaks.aiff`, and `marmstk1.wav` on Csound's sound-file
 search path. [Native fixture](research/fixtures/native.csd) · [Baseline](research/fixtures/baseline.csd)
 

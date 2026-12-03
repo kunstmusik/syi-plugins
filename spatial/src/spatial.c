@@ -1,6 +1,5 @@
 /* Native Csound 7 Ambisonic encoders. */
-#include "csdl.h"
-#include "arrays.h"
+#include "spatial.h"
 #include <math.h>
 #include <string.h>
 
@@ -91,11 +90,9 @@ static int direction_gains(cs_double *out, cs_double azimuth, cs_double elevatio
 
 static int valid_bus(const ENCODER *p, uint32_t block)
 {
-    const ARRAYDAT *a = p->bus;
+    const int channels = spatial_audio_channels(p->bus, block);
     const int width = channel_count(p->capacity_order);
-    return a->dimensions == 1 && a->data && a->sizes &&
-           (p->mix ? a->sizes[0] >= width : a->sizes[0] == width) &&
-           a->arrayMemberSize == (int32_t)(block * sizeof(cs_float));
+    return p->mix ? channels >= width : channels == width;
 }
 
 static int32_t encoder_init(CSOUND *csound, ENCODER *p, int mix)
@@ -214,11 +211,60 @@ static int32_t encoder_perf(CSOUND *csound, ENCODER *p)
     return OK;
 }
 
+typedef struct {
+    OPDS h;
+    ARRAYDAT *matrix, *azimuths, *elevations;
+    cs_float *order, *format;
+} AMBIX_MATRIX;
+
+static int32_t ambix_matrix_init(CSOUND *csound, AMBIX_MATRIX *p)
+{
+    const ARRAYDAT *az = p->azimuths, *el = p->elevations;
+    ARRAYDAT *out = p->matrix;
+    const cs_double order = *p->order, format = *p->format;
+    if ((format != 0 && format != 1) || !isfinite(order) || order != floor(order) ||
+        order < 0 || order > (format ? 3 : MAX_ORDER))
+        return csound->InitError(csound, "spatial_ambix_matrix: invalid integer order or format");
+    if (az->dimensions != 1 || el->dimensions != 1 || !az->data || !el->data ||
+        !az->sizes || !el->sizes || az->sizes[0] < 1 || az->sizes[0] != el->sizes[0])
+        return csound->InitError(csound, "spatial_ambix_matrix: expected matching nonempty direction arrays");
+    if (out == az || out == el)
+        return csound->InitError(csound, "spatial_ambix_matrix: output must be separate from the directions");
+    const int rows = channel_count((int)order), columns = az->sizes[0];
+    for (int c = 0; c < columns; ++c)
+        if (!isfinite(az->data[c]) || !isfinite(el->data[c]))
+            return csound->InitError(csound, "spatial_ambix_matrix: directions must be finite");
+    if ((size_t)columns > SIZE_MAX / sizeof(cs_float) / rows ||
+        csound_array_prepare_write(csound, out, p->h.insdshead) != OK ||
+        csound_array_ensure_capacity(csound, out, (size_t)rows * columns, p->h.insdshead) != OK)
+        return csound->InitError(csound, "spatial_ambix_matrix: cannot allocate coefficients");
+    if (out->dimensions != 2 || !out->sizes) {
+        int32_t *sizes = csound->ReAlloc(csound, out->sizes, 2 * sizeof(int32_t));
+        if (!sizes) return csound->InitError(csound, "spatial_ambix_matrix: cannot allocate matrix shape");
+        out->sizes = sizes;
+        out->dimensions = 2;
+    }
+    out->sizes[0] = rows;
+    out->sizes[1] = columns;
+    for (int c = 0; c < columns; ++c) {
+        cs_double gains[MAX_CHANNELS];
+        direction_gains(gains, az->data[c], el->data[c], order, (int)format);
+        for (int r = 0; r < rows; ++r) out->data[(size_t)r * columns + c] = (cs_float)gains[r];
+    }
+    return OK;
+}
+
 static OENTRY localops[] = {
     {.opname = "spatial_ambix_enc", .dsblksiz = sizeof(ENCODER), .outypes = "a[]",
      .intypes = "akkkopj", .init = (SUBR)enc_init, .perf = (SUBR)encoder_perf},
     {.opname = "spatial_ambix_enc_mix", .dsblksiz = sizeof(ENCODER), .flags = WI, .outypes = "",
-     .intypes = "a[]akkkopj", .init = (SUBR)mix_init, .perf = (SUBR)encoder_perf}
+     .intypes = "a[]akkkopj", .init = (SUBR)mix_init, .perf = (SUBR)encoder_perf},
+    {.opname = "spatial_global_reverb", .dsblksiz = sizeof(SPATIAL_REVERB), .outypes = "a[]",
+     .intypes = "aiii", .init = (SUBR)spatial_reverb_init, .perf = (SUBR)spatial_reverb_perf},
+    {.opname = "spatial_matrix_mix", .dsblksiz = sizeof(SPATIAL_MATRIX_MIX), .flags = WI, .outypes = "",
+     .intypes = "a[]a[]i[][]", .init = (SUBR)spatial_matrix_init, .perf = (SUBR)spatial_matrix_perf},
+    {.opname = "spatial_ambix_matrix", .dsblksiz = sizeof(AMBIX_MATRIX), .outypes = "i[][]",
+     .intypes = "i[]i[]io", .init = (SUBR)ambix_matrix_init}
 };
 
 LINKAGE
