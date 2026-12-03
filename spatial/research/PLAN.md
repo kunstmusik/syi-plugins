@@ -187,21 +187,20 @@ access. Writers and the bus use the same local block size. Writers leave
 samples outside their active interval alone. The final consumer reads and
 clears the bus once per block with Csound's `clear`.
 
-### Incremental Bridge in `native.csd`
-Because `baseline.csd` uses `zakinit 70, 1` (`L106`: channels `0..63` for
-Ambisonics/VBAP, channel `70` for global reverb send) across 22 spatializer
-instruments (`100–109`, `200–209`, `300`, `400`), `instr 30000`, and `instr 32000`,
-migrate [fixtures/native.csd](fixtures/native.csd) incrementally without a
-flag-day rewrite:
+### Array buses in `native.csd`
 
-1. Declare `gaAmbi[] init 64` (and optionally `gaRevSend init 0`) in global
-   orchestra of `native.csd`.
-2. In `instr 32000` (`L53838+`), combine `gaAmbi[i]` with `zar(i)` while any
-   ZAK producers remain, and run `clear gaAmbi` alongside `zacl 0, 70`.
-3. Each phase replaces one subsystem in `native.csd` to write into `gaAmbi[]`.
-   Ambisonic direct sound, early reflections and the reverb return now share
-   the array. Retire ZAK after migrating VBAP speaker slots 1–18 and the mono
-   reverb send on slot 70.
+[The native fixture](fixtures/native.csd) uses 64 Ambisonic channels in
+`gaAmbi[]`, 18 VBAP speaker channels in `gaVbap[]`, and one reverb send
+channel in `gaRevSend[]`. The VBAP wrapper calls Csound's array-output
+`vbap`, then adds it with `spatial_bus_mix`. The mono send uses the same
+opcode with an audio-rate scalar. Both forms preserve contributions from
+other notes outside the writer's active sample range.
+
+Instrument 30000 consumes and clears the send. Instrument 32000 consumes
+the selected output bus and clears both outputs each block. Legacy VBAP
+speaker slots 1–18 map to indices 0–17 of `gaVbap[]`. The encoded VBAP file
+keeps two silent padding channels. The original ZAK routes remain in
+[the baseline](fixtures/baseline.csd).
 
 ### Source Organization & Opcode Naming
 - Keep `spatial/src/spatial.c` as the module entry point (`OENTRY localops[]` +
@@ -328,6 +327,13 @@ and peak process RSS from 135.0 MiB in the UDO run to 30.4 MiB.
 [Results and reproduction command](../README.md#early-reflection-benchmark)
 
 ### Phase 4 — Coordinate/Doppler Helpers & `instr 32000` Output/Decoder Utilities
+
+The initial routing migration is complete. The native fixture uses arrays
+for the reverb send, Ambisonic field and VBAP speakers. A moving-source
+render matched the preceding native fixture sample for sample on the mono
+send, stereo output and all 18 VBAP speakers with one and four threads.
+[Routing tests](../tests/check_spatial.py)
+
 - **Replaces in `baseline.csd`**:
   - `XYZ_Conversion_k_time` (`L5209–5253`) & `XYZ_Conversion_i_time` (`L5254–5300`)
   - Distance conditioning / Doppler (`doppler`, 1024-pt `vdelayxw` when `gidoppler == 2`, `butterlp` + `balance2`)
@@ -335,10 +341,7 @@ and peak process RSS from 135.0 MiB in the UDO run to 30.4 MiB.
   - Fixed CO/SH matrix decoders (`Stereo_Decode`, `Square_Decode_2nd_order_CO`,
     `Cube_Decode_2nd_order_CO/SH`, `Octagon1_Decode_2nd_order_CO/SH`, and the
     12-speaker CO/SH matrix inside `Binaural_Decode_2nd_order`)
-  - `instr 32000` 64-channel `dcblock2` / `peak` / `zacl` loops
-- **Completion Milestone**: Retire `zakinit` / `zar` / `zawm` / `zacl` from
-  [fixtures/native.csd](fixtures/native.csd) once `instr 32000` reads
-  `gaAmbi[]` directly.
+  - `instr 32000` per-channel `dcblock2` and `peak` blocks
 
 ### Out of Scope for `spatial` C Library (Tracked for Future Template Refactor)
 - **Per-grain `chnget`/`chnset` & `schedule` orchestration**: Each grain creates

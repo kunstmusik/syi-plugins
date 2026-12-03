@@ -2,6 +2,45 @@
 #include <math.h>
 #include <string.h>
 
+static int32_t bus_mix_init(CSOUND *csound, SPATIAL_BUS_MIX *p, int array_input)
+{
+    const uint32_t block = GetLocalKsmps(&p->h);
+    p->array_input = array_input;
+    p->channels = array_input ? spatial_audio_channels(p->input, block) : 1;
+    if (p->channels < 1 || spatial_audio_channels(p->bus, block) < p->channels)
+        return csound->InitError(csound, "spatial_bus_mix: input must fit the local audio bus");
+    return OK;
+}
+
+int32_t spatial_bus_mono_init(CSOUND *csound, SPATIAL_BUS_MIX *p)
+{
+    return bus_mix_init(csound, p, 0);
+}
+
+int32_t spatial_bus_array_init(CSOUND *csound, SPATIAL_BUS_MIX *p)
+{
+    return bus_mix_init(csound, p, 1);
+}
+
+int32_t spatial_bus_mix_perf(CSOUND *csound, SPATIAL_BUS_MIX *p)
+{
+    const uint32_t block = GetLocalKsmps(&p->h), first = GetKsmpsOffset(&p->h);
+    const uint32_t end = block - GetEarlySmps(&p->h);
+    const ARRAYDAT *array = p->array_input ? p->input : NULL;
+    if (spatial_audio_channels(p->bus, block) < p->channels ||
+        (array && spatial_audio_channels(array, block) != p->channels))
+        return csound->PerfError(csound, &p->h, "spatial_bus_mix: input or bus shape changed");
+    const cs_float *input = array ? array->data : p->input;
+    for (int c = 0; c < p->channels; ++c) {
+        const size_t start = (size_t)c * block;
+        cs_float *out = p->bus->data + start;
+        const cs_float *in = input + start;
+        /* Other writers can contribute outside this note's active interval. */
+        for (uint32_t n = first; n < end; ++n) out[n] += in[n];
+    }
+    return OK;
+}
+
 int32_t spatial_matrix_init(CSOUND *csound, SPATIAL_MATRIX_MIX *p)
 {
     const uint32_t block = GetLocalKsmps(&p->h);

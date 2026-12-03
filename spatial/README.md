@@ -109,6 +109,19 @@ The reverb reproduces the 44.1 and 48 kHz reference delay tables. At 96 kHz
 tap 16 uses 3617 samples, correcting the reference's duplicate of tap 15
 at 3613. Other rates scale the 48 kHz delays and select distinct nearby primes.
 
+## Audio bus mixing
+
+```csound
+spatial_bus_mix aBus[], aSignal
+spatial_bus_mix aBus[], aInputs[]
+```
+
+The mono form adds into channel zero. The array form adds channel for
+channel from the start of the destination. Both use unity gain. Initialize
+the destination with enough channels at the writer's local `ksmps`. Each
+writer adds only within its active sample range, so overlapping notes can
+share the bus. Clear the bus after its last reader.
+
 ## Shoebox early reflections
 
 ```csound
@@ -253,12 +266,21 @@ projection in the native-encoder control saved 1.327 CPU seconds per score.
 
 ## Progressive native CSD
 
-The progressive fixture uses the in-place mixer for the direct sound in all
-22 spatializers. Their Ambisonic reflections also write to that bus when
-enabled with `gidiffref` and `gispecref`. VBAP reflections use the fixture's
-speaker routing. Instrument 30000 reads the mono send from ZAK channel 70 and
-projects the wet taps into the same array. Instrument 32000 combines that
-array with the remaining ZAK signals before decoding.
+All 22 spatializers use audio arrays for routing. The Ambisonic bus
+`gaAmbi[]` carries direct sound, enabled early reflections, and the late
+reverb return. Direct and reflected VBAP signals use Csound's `vbap` and
+accumulate into the 18-channel `gaVbap[]` bus. The VBAP file still has two
+silent padding channels after the 18 speakers.
+
+Instrument 30000 reads the one-channel `gaRevSend[]` bus, projects the wet
+taps into the Ambisonic bus when selected, and clears the send. Instrument
+32000 reads the selected output bus and clears both output buses. The
+baseline fixture retains the original ZAK routes for comparison.
+
+With one and four performance threads, the routing tests compare all 18
+speakers, both file padding channels, and the mono send and stereo reverb
+tail. A separate check renders overlapping notes that start and stop inside
+an audio block.
 
 In the original orchestra, all 22 reverb macro expansions share their
 i-rate coefficient variables. At performance time every tap uses the last

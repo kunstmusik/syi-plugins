@@ -91,7 +91,7 @@ def fixture_projection(engine, baseline, native):
     signals = "\n".join(f"arev{i} mpulse 0.25, 0, {i}/1000" for i in range(1, TAPS + 1))
     input_array = "aWet[] init 22\n" + "\n".join(f"aWet[{i-1}] = arev{i}" for i in range(1, TAPS + 1))
     port = instrument(native, 30000).split("\n", 1)[1].split("#undef", 1)[0]
-    port, changes = re.subn(r"^  aSend zar 70\n  aWet\[\] spatial_global_reverb [^\n]+",
+    port, changes = re.subn(r"^  aWet\[\] spatial_global_reverb [^\n]+",
                             input_array, port, flags=re.M)
     assert changes == 1
     # Isolating one reference macro per UDO instance gives each tap its own coefficients.
@@ -103,7 +103,7 @@ def fixture_projection(engine, baseline, native):
             calls = "\n".join(f"RefPoint arev{i}, iA{i}, iE{i}" for i in range(1, TAPS + 1))
             ref_orc = (params + f"zakinit {channels}, 1\n{macro}\n{point}\ninstr 1\n"
                        f"{directions}\n{signals}\n{calls}\n{zak_output(channels)}\nendin")
-            actual_orc = (params + f"gaAmbi[] init {channels}\ninstr 1\n{signals}\n{port}\n"
+            actual_orc = (params + f"gaRevSend[] init 1\ngaAmbi[] init {channels}\ninstr 1\n{signals}\n{port}\n"
                           "out gaAmbi\nclear gaAmbi\nendin")
             score = "i1 0 0.03"
             ref = engine.audio(csd(ref_orc, score, channels), native=False)

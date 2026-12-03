@@ -14,7 +14,7 @@
 ;   Direct ACN/SN3D and FuMa encoding in instruments 100–109, 200–209, 300 and 400.
 ;   Diffuse and specular Ambisonic reflections also accumulate in gaAmbi.
 ;   Instrument 30000 projects each native wet tap at its own template direction.
-;   Instrument 32000 sums that bus with the remaining ZAK sources.
+;   VBAP and the mono reverb send use dedicated audio arrays.
 ; ============================================================================
 
 ;
@@ -51,7 +51,7 @@
 ; - First 6 diffuse early reflections with position and energy of reflections changing according to the position of the sound in space
 ; 
 ; These units are usually coded as UDOs through wich the signal is led one after another. Only the spatial global reverb is kind of a separate, "always on" - like instrument.
-; Finally the sound is encoded via 3rd order Ambisonic. this encoding stands at every end of the signal processing chain. It is done either at the end of the major structure to distribute the original signal in space or at the end of every reflection and reverberant source generated. The encoded original signal is written then to 16 channels of the ZAK-Patch system, which match the 16 channels of the 3rd order ambisonic encoded signal. The encoded signals of the reflections and the global reverb are added to these encoded streams too. These streams are collected in the final "output and decoding" instrument, which is also one of the "always on" kind. Here the encoded sound is written into files and it is also possible to decode it here on the fly for live-output.
+; Finally the sound is encoded via 3rd order Ambisonic. this encoding stands at every end of the signal processing chain. It is done either at the end of the major structure to distribute the original signal in space or at the end of every reflection and reverberant source generated. The encoded original signal is written to the Ambisonic audio array. The encoded signals of the reflections and the global reverb are added to these encoded streams too. These streams are collected in the final "output and decoding" instrument, which is also one of the "always on" kind. Here the encoded sound is written into files and it is also possible to decode it here on the fly for live-output.
 ; 
 ; 
 ; 
@@ -122,8 +122,9 @@ ksmps=10
 nchnls=2
 0dbfs=1
 
-		zakinit 	70, 1						; isizea (1-63 0 Ambisonic / VBAP, 70 = SPATIAL GLOBAL REVERB), isizek
 gaAmbi[] init 64
+gaVbap[] init 18
+gaRevSend[] init 1
 
 
 
@@ -5113,995 +5114,19 @@ kpitch		=		345 / (345 - kV)
 
 
 	endop
-	opcode VBAP_zak,0,ak
-
-asig, kA	xin								; input
-
-    
-; write vbap-output to zak-chnl 1-20
-;asig_0, asig_1, asig_2, asig_3, asig_4, asig_5, asig_6, asig_7, asig_8, asig_9, asig_10, asig_11, asig_12, asig_13, asig_14, asig_15, asig_16, asig_17, asig_18, asig_19, asig_20, asig_21	vbap	asig, kA	; use the vbap-method to pan audio signal
-asig_1, asig_2, asig_3, asig_4, asig_5, asig_6, asig_7, asig_8, asig_9, asig_10, asig_11, asig_12, asig_13, asig_14, asig_15, asig_16, asig_17, asig_18		vbap	asig, kA	; use the vbap-method to pan audio signal
-
-		zawm		asig_1, 1					; rewrite and mix zak-location 1 with VBAP output
-		zawm		asig_2, 2					; rewrite and mix zak-location 2 with VBAP output
-		zawm		asig_3, 3					; rewrite and mix zak-location 3 with VBAP output
-		zawm		asig_4, 4					; rewrite and mix zak-location 4 with VBAP output
-		zawm		asig_5, 5					; rewrite and mix zak-location 5 with VBAP output
-		zawm		asig_6, 6					; rewrite and mix zak-location 6 with VBAP output
-		zawm		asig_7, 7					; rewrite and mix zak-location 7 with VBAP output
-		zawm		asig_8, 8					; rewrite and mix zak-location 8 with VBAP output
-		zawm		asig_9, 9					; rewrite and mix zak-location 9 with VBAP output
-		zawm		asig_10, 10					; rewrite and mix zak-location 10 with VBAP output
-		zawm		asig_11, 11					; rewrite and mix zak-location 11 with VBAP output
-		zawm		asig_12, 12					; rewrite and mix zak-location 12 with VBAP output
-		zawm		asig_13, 13					; rewrite and mix zak-location 13 with VBAP output
-		zawm		asig_14, 14					; rewrite and mix zak-location 14 with VBAP output
-		zawm		asig_15, 15					; rewrite and mix zak-location 15 with VBAP output
-		zawm		asig_16, 16					; rewrite and mix zak-location 16 with VBAP output
-		zawm		asig_17, 17					; rewrite and mix zak-location 17 with VBAP output
-		zawm		asig_18, 18					; rewrite and mix zak-location 18 with VBAP output
-;		zawm		asig_19, 19					; rewrite and mix zak-location 19 with VBAP output
-;		zawm		asig_20, 20					; rewrite and mix zak-location 20 with VBAP output
-
-	endop
-	opcode FuMa_Encoding_2nd_3rd_Order_zak,0,akki
-
-
-asig, kA, kE, iorder		xin
-
-
-; ZEROTH ORDER
-		if		iorder == 0	then				; encode to 0th order FuMa Ambisonic
-aw		=		asig * 0.707106					; 0th order Ambisonics encoding
-		zawm		aw, 0						; rewrite and mix zak-location 0 with ambisonics w-channel output
-		endif
-
-
-; FIRST ORDER	
-		if		iorder == 1	then				; encode to 1st order FuMa Ambisonic
-
-aw, ax, ay, az			bformenc1 	asig, kA, kE			; 1st order Ambisonics encoding
-	
-		zawm		aw, 0						; rewrite and mix zak-location 0 with ambisonics w-channel output
-		zawm		ax, 1						; rewrite and mix zak-location 1 with ambisonics x-channel output
-		zawm		ay, 2						; rewrite and mix zak-location 2 with ambisonics y-channel output
-		zawm		az, 3						; rewrite and mix zak-location 3 with ambisonics z-channel output
-		endif
-
-; SECOND ORDER
-		if		iorder == 2	then				; encode to 2nd order FuMa Ambisonic
-
-aw, ax, ay, az, ar, as, at, au, av	bformenc1 	asig, kA, kE		;3rd order Ambisonics encoding
-	
-		zawm		aw, 0						; rewrite and mix zak-location 0 with ambisonics w-channel output
-		zawm		ax, 1						; rewrite and mix zak-location 1 with ambisonics x-channel output
-		zawm		ay, 2						; rewrite and mix zak-location 2 with ambisonics y-channel output
-		zawm		az, 3						; rewrite and mix zak-location 3 with ambisonics z-channel output
-
-		zawm		ar, 4						; rewrite and mix zak-location 4 with ambisonics r-channel output
-		zawm		as, 5						; rewrite and mix zak-location 5 with ambisonics s-channel output
-		zawm		at, 6						; rewrite and mix zak-location 6 with ambisonics t-channel output
-		zawm		au, 7						; rewrite and mix zak-location 7 with ambisonics u-channel output
-		zawm		av, 8						; rewrite and mix zak-location 8 with ambisonics v-channel output
-		endif
-
-; THIRD ORDER
-		if		iorder == 3	then				; encode to 3rd order FuMa Ambisonic
-
-
-aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq			bformenc1 	asig, kA, kE	;3rd order Ambisonics encoding
-	
-		zawm		aw, 0						; rewrite and mix zak-location 0 with ambisonics w-channel output
-		zawm		ax, 1						; rewrite and mix zak-location 1 with ambisonics x-channel output
-		zawm		ay, 2						; rewrite and mix zak-location 2 with ambisonics y-channel output
-		zawm		az, 3						; rewrite and mix zak-location 3 with ambisonics z-channel output
-
-		zawm		ar, 4						; rewrite and mix zak-location 4 with ambisonics r-channel output
-		zawm		as, 5						; rewrite and mix zak-location 5 with ambisonics s-channel output
-		zawm		at, 6						; rewrite and mix zak-location 6 with ambisonics t-channel output
-		zawm		au, 7						; rewrite and mix zak-location 7 with ambisonics u-channel output
-		zawm		av, 8						; rewrite and mix zak-location 8 with ambisonics v-channel output
-
-		zawm		ak, 9						; rewrite and mix zak-location 9 with ambisonics k-channel output
-		zawm		al, 10						; rewrite and mix zak-location 10 with ambisonics l-channel output
-		zawm		am, 11						; rewrite and mix zak-location 11 with ambisonics m-channel output
-		zawm		an, 12						; rewrite and mix zak-location 12 with ambisonics n-channel output
-		zawm		ao, 13						; rewrite and mix zak-location 13 with ambisonics o-channel output
-		zawm		ap, 14						; rewrite and mix zak-location 14 with ambisonics p-channel output
-		zawm		aq, 15						; rewrite and mix zak-location 15 with ambisonics q-channel output
-		endif
-
-
-	endop
-	opcode FuMa_Encoding_2nd_3rd_Order_zak_old,0,akki
-
-
-asig, kA, kE, iorder		xin
-
-	
-
-aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq			bformenc1 	asig, kA, kE	;3rd order Ambisonics encoding
-	
-		zawm		aw, 0						; rewrite and mix zak-location 0 with ambisonics w-channel output
-		zawm		ax, 1						; rewrite and mix zak-location 1 with ambisonics x-channel output
-		zawm		ay, 2						; rewrite and mix zak-location 2 with ambisonics y-channel output
-		zawm		az, 3						; rewrite and mix zak-location 3 with ambisonics z-channel output
-
-		zawm		ar, 4						; rewrite and mix zak-location 4 with ambisonics r-channel output
-		zawm		as, 5						; rewrite and mix zak-location 5 with ambisonics s-channel output
-		zawm		at, 6						; rewrite and mix zak-location 6 with ambisonics t-channel output
-		zawm		au, 7						; rewrite and mix zak-location 7 with ambisonics u-channel output
-		zawm		av, 8						; rewrite and mix zak-location 8 with ambisonics v-channel output
-
- if	iorder ==  2		goto 	skipend					; just encode second order if giorder = 2
-
-		zawm		ak, 9						; rewrite and mix zak-location 9 with ambisonics k-channel output
-		zawm		al, 10						; rewrite and mix zak-location 10 with ambisonics l-channel output
-		zawm		am, 11						; rewrite and mix zak-location 11 with ambisonics m-channel output
-		zawm		an, 12						; rewrite and mix zak-location 12 with ambisonics n-channel output
-		zawm		ao, 13						; rewrite and mix zak-location 13 with ambisonics o-channel output
-		zawm		ap, 14						; rewrite and mix zak-location 14 with ambisonics p-channel output
-		zawm		aq, 15						; rewrite and mix zak-location 15 with ambisonics q-channel output
-		
-
-skipend:
-
-	endop
-	opcode Ambix_Encoding_High_Order_zak,0,akki
-
-asig, kA, kE, iorder	xin
-
-
-; ZERO ORDER	****************************************************************
-aY0_0		=	asig							; ACN-channel 0 (W)
-		zawm	aY0_0,	0						; rewrite and mix zak-location 0 with ACN-cannel 0 (W)
-
-		if	iorder = 0	goto	exit				; go to end for 0th order encoding only
-
-
-; DEGREE - RADIANT CONVERSION
-kA		=	kA * 0.01745329252					; convert 0-360 degrees to radiant-expression
-kE		=	kE * 0.01745329252					; convert 0-90 degrees to radiant-expression
-
-
-; FIRST ORDER	****************************************************************
-ksinkA		=	sin(kA)							; calculate sin(kA) and write it to a variable
-kcoskA		=	cos(kA)							; calculate cos(kA) and write it to a variable
-ksinkE		=	sin(kE)							; calculate sin(kE) and write it to a variable
-kcoskE		=	cos(kE)							; calculate cos(kE) and write it to a variable
-
-; calculation of coefficient
-kY1_neg_1	=	ksinkA * kcoskE						; coefficient Y1_-1 (Y)
-kY1_0		=	ksinkE							; coefficient Y1_0 (Z)
-kY1_1		=	kcoskA * kcoskE						; coefficient Y1_1 (X)
-
-; application of coefficient onto audio
-aY1_neg_1	=	asig * kY1_neg_1					; ACN-channel 1 (Y)
-aY1_0		=	asig * kY1_0						; ACN-channel 2 (Z)
-aY1_1		=	asig * kY1_1						; ACN-channel 3 (X)
-
-; writing ACN-channels to stream
-		zawm	aY1_neg_1, 1						; rewrite and mix zak-location 1 with ACN-cannel 1 (Y)
-		zawm	aY1_0, 2						; rewrite and mix zak-location 2 with ACN-cannel 2 (Z)
-		zawm	aY1_1, 3						; rewrite and mix zak-location 3 with ACN-cannel 3 (X)
-
-		if	iorder = 1	goto	exit				; go to end for 1st order encoding only
-
-
-
-; SECOND ORDER	****************************************************************
-ksin2kA		=	sin(2 * kA)						; calculate sin(2 * kA) and write it to a variable
-ksin2kE		=	sin(2 * kE)						; calculate sin(2 * kE) and write it to a variable
-kcos2kA		=	cos(2 * kA)						; calculate cos(2 * kA) and write it to a variable
-
-ksinkE2		=	ksinkE^2						; calculate (sin(kE))^2 and write it to a variable
-kcoskE2		=	kcoskE^2						; calculate (cos(kE))^2 and write it to a variable
-
-; calculation of coefficient
-; sqrt(3/4)	=	0.866025404
-kY2_neg_2	=	0.866025404 * ksin2kA * kcoskE2				; coefficient Y2_-2	(V)
-kY2_neg_1	=	0.866025404 * ksinkA * ksin2kE				; coefficient Y2_-1	(T)
-kY2_0		=	0.5 * (3 * ksinkE2 -1)					; coefficient Y2_0	(R)
-kY2_1		=	0.866025404 * kcoskA * ksin2kE				; coefficient Y2_1	(S)
-kY2_2		=	0.866025404 * kcos2kA * kcoskE2				; coefficient Y2_2	(U)
-
-; application of coefficient onto audio
-aY2_neg_2	=	asig * kY2_neg_2					; ACN-channel 4 (V)
-aY2_neg_1	=	asig * kY2_neg_1					; ACN-channel 5 (T)
-aY2_0		=	asig * kY2_0						; ACN-channel 6 (R)
-aY2_1		=	asig * kY2_1						; ACN-channel 7 (S)
-aY2_2		=	asig * kY2_2						; ACN-channel 8 (U)
-
-; writing ACN-channels to stream
-		zawm	aY2_neg_2, 4						; rewrite and mix zak-location 4 with ACN-cannel 4 (V)
-		zawm	aY2_neg_1, 5						; rewrite and mix zak-location 5 with ACN-cannel 5 (T)
-		zawm	aY2_0,	6						; rewrite and mix zak-location 6 with ACN-cannel 6 (R)
-		zawm	aY2_1,	7						; rewrite and mix zak-location 7 with ACN-cannel 7 (S)
-		zawm	aY2_2,	8						; rewrite and mix zak-location 8 with ACN-cannel 8 (U)
-
-		if	iorder = 2	goto	exit				; go to end for 2nd order encoding only
-
-
-
-
-; THIRD ORDER	****************************************************************
-ksin3kA		=	sin(3 * kA)						; calculate sin(3 * kA) and write it to a variable
-kcos3kA		=	cos(3 * kA)						; calculate cos(3 * kA) and write it to a variable
-
-kcoskE3		=	kcoskE^3						; calculate (cos(kE))^3 and write it to a variable
-
-; calculation of coefficient
-; sqrt(5/8)	=	0.790569415
-; sqrt(15/4)	=	1.936491673
-; sqrt(3/8)	=	0.612372436
-kY3_neg_3	=	0.790569415 * ksin3kA * kcoskE3				; coefficient Y3_-3 (Q)
-kY3_neg_2	=	1.936491673 * ksin2kA * ksinkE * kcoskE2		; coefficient Y3_-2 (O)
-kY3_neg_1	=	0.612372436 * ksinkA * kcoskE * (5 * ksinkE2 - 1)	; coefficient Y3_-1 (M)
-kY3_0		=	0.5 * ksinkE * (5 * ksinkE2 - 3)			; coefficient Y3_0 (K)
-kY3_1		=	0.612372436 * kcoskA * kcoskE * (5 * ksinkE2 - 1)	; coefficient Y3_1 (L)
-kY3_2		=	1.936491673 * kcos2kA * ksinkE * kcoskE2		; coefficient Y3_2 (N)
-kY3_3		=	0.790569415 * kcos3kA * kcoskE3				; coefficient Y3_3 (P)
-
-; application of coefficient onto audio
-aY3_neg_3	=	asig * kY3_neg_3					; ACN-channel 9 (Q)
-aY3_neg_2	=	asig * kY3_neg_2					; ACN-channel 10 (O)
-aY3_neg_1	=	asig * kY3_neg_1					; ACN-channel 11 (M)
-aY3_0		=	asig * kY3_0						; ACN-channel 12 (K)
-aY3_1		=	asig * kY3_1						; ACN-channel 13 (L)
-aY3_2		=	asig * kY3_2						; ACN-channel 14 (N)
-aY3_3		=	asig * kY3_3						; ACN-channel 15 (P)
-
-; writing ACN-channels to stream
-		zawm	aY3_neg_3, 9						; rewrite and mix zak-location 9 with ACN-cannel 9 (Q)
-		zawm	aY3_neg_2, 10						; rewrite and mix zak-location 10 with ACN-cannel 10 (O)
-		zawm	aY3_neg_1, 11						; rewrite and mix zak-location 11 with ACN-cannel 11 (M)
-		zawm	aY3_0,	12						; rewrite and mix zak-location 12 with ACN-cannel 12 (K)
-		zawm	aY3_1,	13						; rewrite and mix zak-location 13 with ACN-cannel 13 (L)
-		zawm	aY3_2,	14						; rewrite and mix zak-location 14 with ACN-cannel 14 (N)
-		zawm	aY3_3,	15						; rewrite and mix zak-location 15 with ACN-cannel 15 (P)
-
-
-		if	iorder = 3	goto	exit				; go to end for 3rd order encoding only
-
-
-
-
-; FOURTH ORDER	****************************************************************
-ksin4kA		=	sin(4 * kA)						; calculate sin(4 * kA) and write it to a variable
-kcos4kA		=	cos(4 * kA)						; calculate cos(4 * kA) and write it to a variable
-
-ksinkE_sq2	=	sin(kE)^2						; calculate sin(kE)^2 and write it to a variable
-ksinkE_sq4	=	sin(kE)^4						; calculate sin(kE)^4 and write it to a variable
-
-kcoskE4		=	kcoskE^4						; calculate (cos(kE))^4 and write it to a variable
-
-; calculation of coefficient
-; sqrt(35/64)	=	0.739509973
-; sqrt(35/8)	=	2.091650066
-; sqrt(5/16)	=	0.559016994
-; sqrt(5/32)	=	0.395284708
-; 1/8		=	0.125
-kY4_neg_4	=	0.739509973 * ksin4kA * kcoskE4				; coefficient Y4_-4
-kY4_neg_3	=	2.091650066 * ksin3kA * ksinkE * kcoskE3		; coefficient Y4_-3
-kY4_neg_2	=	0.559016994 * ksin2kA * kcoskE2 * (7 * ksinkE2 - 1)	; coefficient Y4_-2
-kY4_neg_1	=	0.395284708 * ksinkA * ksin2kE * (7 * ksinkE2 - 3)	; coefficient Y4_-1
-kY4_0		=	0.125 * (35 * ksinkE_sq4 - 30 * ksinkE_sq2 + 3)		; coefficient Y4_0
-kY4_1		=	0.395284708 * kcoskA * ksin2kE * (7 * ksinkE2 - 3)	; coefficient Y4_1
-kY4_2		=	0.559016994 * kcos2kA * kcoskE2 * (7 * ksinkE2 - 1)	; coefficient Y4_2
-kY4_3		=	2.091650066 * kcos3kA * ksinkE * kcoskE3		; coefficient Y4_3
-kY4_4		=	0.739509973 * kcos4kA * kcoskE4				; coefficient Y4_4
-
-; application of coefficient onto audio
-aY4_neg_4	=	asig * kY4_neg_4					; ACN-channel 16
-aY4_neg_3	=	asig * kY4_neg_3					; ACN-channel 17
-aY4_neg_2	=	asig * kY4_neg_2					; ACN-channel 18
-aY4_neg_1	=	asig * kY4_neg_1					; ACN-channel 19
-aY4_0		=	asig * kY4_0						; ACN-channel 20
-aY4_1		=	asig * kY4_1						; ACN-channel 21
-aY4_2		=	asig * kY4_2						; ACN-channel 22
-aY4_3		=	asig * kY4_3						; ACN-channel 23
-aY4_4		=	asig * kY4_4						; ACN-channel 24
-
-; writing ACN-channels to stream
-		zawm	aY4_neg_4, 16						; rewrite and mix zak-location 16 with ACN-channel 16
-		zawm	aY4_neg_3, 17						; rewrite and mix zak-location 17 with ACN-channel 17
-		zawm	aY4_neg_2, 18						; rewrite and mix zak-location 18 with ACN-channel 18
-		zawm	aY4_neg_1, 19						; rewrite and mix zak-location 19 with ACN-channel 19
-		zawm	aY4_0, 20						; rewrite and mix zak-location 20 with ACN-channel 20
-		zawm	aY4_1, 21						; rewrite and mix zak-location 21 with ACN-channel 21
-		zawm	aY4_2, 22						; rewrite and mix zak-location 22 with ACN-channel 22
-		zawm	aY4_3, 23						; rewrite and mix zak-location 23 with ACN-channel 23
-		zawm	aY4_4, 24						; rewrite and mix zak-location 24 with ACN-channel 24
-
-		if	iorder = 4	goto	exit				; go to end for 4th order encoding only
-
-
-
-; FIFTH ORDER	****************************************************************
-ksinkE_sq3	=	sin(kE)^3						; calculate sin(kE)^3 and write it to a variable
-
-ksin5kA		=	sin(5 * kA)						; calculate sin(5 * kA) and write it to a variable
-kcos5kA		=	cos(5 * kA)						; calculate cos(5 * kA) and write it to a variable
-
-ksinkE4		=	ksinkE^4						; calculate (sin(kE))^4 and write it to a variable
-
-ksinkE5		=	ksinkE^5						; calculate (sin(kE))^5 and write it to a variable
-kcoskE5		=	kcoskE^5						; calculate (cos(kE))^5 and write it to a variable
-
-; calculation of coefficient
-; sqrt(63/128)	=	0.70156076
-; sqrt(315/64)	=	2.218529919
-; sqrt(35/128)	=	0.522912517
-; sqrt(105/16)	=	2.561737691
-; sqrt(15/64)	=	0.484122918
-; 1/8		=	0.125
-kY5_neg_5	=	0.70156076 * ksin5kA * kcoskE5				; coefficient Y5_-5
-kY5_neg_4	=	2.218529919 * ksin4kA * ksinkE * kcoskE4		; coefficient Y5_-4
-kY5_neg_3	=	0.522912517 * ksin3kA * kcoskE3 * (9 * ksinkE2 - 1)	; coefficient Y5_-3
-kY5_neg_2	=	2.561737691 * ksin2kA * ksinkE * kcoskE2 * (3 * ksinkE2 - 1)	; coefficient Y5_-2
-kY5_neg_1	=	0.484122918 * ksinkA * kcoskE * (21 * ksinkE4 - 14 * ksinkE2 + 1); coefficient Y5_-1
-kY5_0		=	0.125 * (63 * ksinkE5 - 70 * ksinkE_sq3 + 15 * ksinkE)	; coefficient Y5_0
-kY5_1		=	0.484122918 * kcoskA * kcoskE * (21 * ksinkE4 - 14 * ksinkE2 + 1); coefficient Y5_1
-kY5_2		=	2.561737691 * kcos2kA * ksinkE * kcoskE2 * (3 * ksinkE2 - 1)	; coefficient Y5_2
-kY5_3		=	0.522912517 * kcos3kA * kcoskE3 * (9 * ksinkE2 - 1)	; coefficient Y5_3
-kY5_4		=	2.218529919 * kcos4kA * ksinkE * kcoskE4		; coefficient Y5_4
-kY5_5		=	0.70156076 * kcos5kA * kcoskE5				; coefficient Y5_5
-
-; application of coefficient onto audio
-aY5_neg_5	=	asig * kY5_neg_5					; ACN-channel 25
-aY5_neg_4	=	asig * kY5_neg_4					; ACN-channel 26
-aY5_neg_3	=	asig * kY5_neg_3					; ACN-channel 27
-aY5_neg_2	=	asig * kY5_neg_2					; ACN-channel 28
-aY5_neg_1	=	asig * kY5_neg_1					; ACN-channel 29
-aY5_0		=	asig * kY5_0						; ACN-channel 30
-aY5_1		=	asig * kY5_1						; ACN-channel 31
-aY5_2		=	asig * kY5_2						; ACN-channel 32
-aY5_3		=	asig * kY5_3						; ACN-channel 33
-aY5_4		=	asig * kY5_4						; ACN-channel 34
-aY5_5		=	asig * kY5_5						; ACN-channel 35
-
-; writing ACN-channels to stream
-		zawm	aY5_neg_5, 25						; rewrite and mix zak-location 25 with ACN-channel 25
-		zawm	aY5_neg_4, 26						; rewrite and mix zak-location 26 with ACN-channel 26
-		zawm	aY5_neg_3, 27						; rewrite and mix zak-location 27 with ACN-channel 27
-		zawm	aY5_neg_2, 28						; rewrite and mix zak-location 28 with ACN-channel 28
-		zawm	aY5_neg_1, 29						; rewrite and mix zak-location 29 with ACN-channel 29
-		zawm	aY5_0, 30						; rewrite and mix zak-location 30 with ACN-channel 30
-		zawm	aY5_1, 31						; rewrite and mix zak-location 31 with ACN-channel 31
-		zawm	aY5_2, 32						; rewrite and mix zak-location 32 with ACN-channel 32
-		zawm	aY5_3, 33						; rewrite and mix zak-location 33 with ACN-channel 33
-		zawm	aY5_4, 34						; rewrite and mix zak-location 34 with ACN-channel 34
-		zawm	aY5_5, 35						; rewrite and mix zak-location 35 with ACN-channel 35
-
-		if	iorder = 5	goto	exit				; go to end for 5th order encoding only
-
-
-
-; SIXTH ORDER	****************************************************************
-ksin6kA		=	sin(6 * kA)						; calculate sin(6 * kA) and write it to a variable
-kcos6kA		=	cos(6 * kA)						; calculate cos(6 * kA) and write it to a variable
-
-ksinkE6		=	ksinkE^6						; calculate (sin(kE))^6 and write it to a variable
-kcoskE6		=	kcoskE^6						; calculate (cos(kE))^6 and write it to a variable
-
-; calculation of coefficient
-; 1/16 * sqrt(231/2)	=	0.0625 * 10.74709263	=	0.671693289	
-; 3/8 * sqrt(77/2)	=	0.375 * 6.204836823	=	2.326813809
-; 3/16 * sqrt(7)		=	0.1875 * 2.645751311	=	0.496078371
-; 1/8 * sqrt(105/2)	=	0.125 * 7.245688373	=	0.905711047
-; 1/16 * sqrt(105/2)	=	0.0625 * 7.245688373	=	0.452855523
-; 1/16 * sqrt(21)	=	0.0625 * 4.582575695	=	0.286410981
-; 1/16			=	0.0625
-kY6_neg_6	=	0.671693289 * ksin6kA * kcoskE6				; coefficient Y6_-6
-kY6_neg_5	=	2.326813809 * ksin5kA * ksinkE * kcoskE5		; coefficient Y6_-5
-kY6_neg_4	=	0.496078371 * ksin4kA * kcoskE4 * (11 * ksinkE2 - 1)	; coefficient Y6_-4
-kY6_neg_3	=	0.905711047 * ksin3kA * ksinkE * kcoskE3 * (11 * ksinkE2 - 3)	; coefficient Y6_-3
-kY6_neg_2	=	0.452855523 * ksin2kA * kcoskE2 * (33 * ksinkE4 - 18 * ksinkE2 + 1)	; coefficient Y6_-2
-kY6_neg_1	=	0.286410981 * ksinkA * ksin2kE * (33 * ksinkE4 - 30 * ksinkE2 + 5)	; coefficient Y6_-1
-kY6_0		=	0.0625 * (231 * ksinkE6 - 315 * ksinkE4 + 105 * ksinkE2 - 5)	; coefficient Y6_0
-kY6_1		=	0.286410981 * kcoskA * ksin2kE * (33 * ksinkE4 - 30 * ksinkE2 + 5)	; coefficient Y6_1
-kY6_2		=	0.452855523 * kcos2kA * kcoskE2 * (33 * ksinkE4 - 18 * ksinkE2 + 1)	; coefficient Y6_2
-kY6_3		=	0.905711047 * kcos3kA * ksinkE * kcoskE3 * (11 * ksinkE2 - 3)	; coefficient Y6_3
-kY6_4		=	0.496078371 * kcos4kA * kcoskE4 * (11 * ksinkE2 - 1)	; coefficient Y6_4
-kY6_5		=	2.326813809 * kcos5kA * ksinkE  * kcoskE5		; coefficient Y6_5
-kY6_6		=	0.671693289 * kcos6kA * kcoskE6				; coefficient Y6_6
-
-
-; application of coefficient onto audio
-aY6_neg_6	=	asig * kY6_neg_6					; ACN-channel 36
-aY6_neg_5	=	asig * kY6_neg_5					; ACN-channel 37
-aY6_neg_4	=	asig * kY6_neg_4					; ACN-channel 38
-aY6_neg_3	=	asig * kY6_neg_3					; ACN-channel 39
-aY6_neg_2	=	asig * kY6_neg_2					; ACN-channel 40
-aY6_neg_1	=	asig * kY6_neg_1					; ACN-channel 41
-aY6_0		=	asig * kY6_0						; ACN-channel 42
-aY6_1		=	asig * kY6_1						; ACN-channel 43
-aY6_2		=	asig * kY6_2						; ACN-channel 44
-aY6_3		=	asig * kY6_3						; ACN-channel 45
-aY6_4		=	asig * kY6_4						; ACN-channel 46
-aY6_5		=	asig * kY6_5						; ACN-channel 47
-aY6_6		=	asig * kY6_6						; ACN-channel 48
-
-; writing ACN-channels to stream
-		zawm	aY6_neg_6, 36						; rewrite and mix zak-location 36 with ACN-channel 36
-		zawm	aY6_neg_5, 37						; rewrite and mix zak-location 37 with ACN-channel 37
-		zawm	aY6_neg_4, 38						; rewrite and mix zak-location 38 with ACN-channel 38
-		zawm	aY6_neg_3, 39						; rewrite and mix zak-location 39 with ACN-channel 39
-		zawm	aY6_neg_2, 40						; rewrite and mix zak-location 40 with ACN-channel 40
-		zawm	aY6_neg_1, 41						; rewrite and mix zak-location 41 with ACN-channel 41
-		zawm	aY6_0, 42						; rewrite and mix zak-location 42 with ACN-channel 42
-		zawm	aY6_1, 43						; rewrite and mix zak-location 43 with ACN-channel 43
-		zawm	aY6_2, 44						; rewrite and mix zak-location 44 with ACN-channel 44
-		zawm	aY6_3, 45						; rewrite and mix zak-location 45 with ACN-channel 45
-		zawm	aY6_4, 46						; rewrite and mix zak-location 46 with ACN-channel 46
-		zawm	aY6_5, 47						; rewrite and mix zak-location 47 with ACN-channel 47
-		zawm	aY6_6, 48						; rewrite and mix zak-location 48 with ACN-channel 48
-
-		if	iorder = 6	goto	exit				; go to end for 6th order encoding only
-
-
-
-
-; SEVENTH ORDER	****************************************************************
-ksin7kA		=	sin(7 * kA)						; calculate sin(7 * kA) and write it to a variable
-kcos7kA		=	cos(7 * kA)						; calculate cos(7 * kA) and write it to a variable
-
-ksinkE3		=	ksinkE^3						; calculate sin(kE)^3 and write it to a variable
-
-ksinkE7		=	ksinkE^7						; calculate (sin(kE))^7 and write it to a variable
-kcoskE7		=	kcoskE^7						; calculate (cos(kE))^7 and write it to a variable
-
-; calculation of coefficient
-; 1/32 * sqrt(429)	=	0.03125 * 20.712315177	=	0.647259849
-; 1/16 * sqrt(3003/2)	=	0.0625 * 38.74919354	=	2.421824596
-; 1/32 * sqrt(231)	=	0.03125 * 15.198684154	=	0.47495888
-; 1/16 * sqrt(231)	=	0.0625 * 15.198684154	=	0.94991776
-; 1/32 * sqrt(21)	=	0.03125 * 4.582575695	=	0.14320549
-; 1/16 * sqrt(21/2)	=	0.0625 * 3.240370349	=	0.202523147
-; 1/32 * sqrt(7)		=	0.03125 * 2.645751311	=	0.082679728
-; 1/16			=	0.0625	
-kY7_neg_7	=	0.647259849 * ksin7kA * kcoskE7				; coefficient Y7_-7
-kY7_neg_6	=	2.421824596 * ksin6kA * ksinkE * kcoskE6		; coefficient Y7_-6
-kY7_neg_5	=	0.47495888 * ksin5kA * (13 * ksinkE2 - 1) * kcoskE5	; coefficient Y7_-5
-kY7_neg_4	=	0.94991776 * ksin4kA * (13 * ksinkE3 - 3 * ksinkE) * kcoskE4	; coefficient Y7_-4
-kY7_neg_3	=	0.14320549 * ksin3kA * (143 * ksinkE4 - 66 * ksinkE2 + 3) * kcoskE3	; coefficient Y7_-3
-kY7_neg_2	=	0.202523147 * ksin2kA * (143 * ksinkE5 - 110 * ksinkE3 + 15 * ksinkE) * kcoskE2	; coefficient Y7_-2
-kY7_neg_1	=	0.082679728 * ksinkA * (429 * ksinkE6 - 495 * ksinkE4 + 135 * ksinkE2 - 5) * kcoskE	; coefficient Y7_-1
-kY7_0		=	0.0625 * (429 * ksinkE7 - 693 * ksinkE5 + 315 * ksinkE3 - 35 * ksinkE)	; coefficient Y7_0
-kY7_1		=	0.082679728 * kcoskA * (429 * ksinkE6 - 495 * ksinkE4 + 135 * ksinkE2 - 5) * kcoskE	; coefficient Y7_1
-kY7_2		=	0.202523147 * kcos2kA * (143 * ksinkE5 - 110 * ksinkE3 + 15 * ksinkE) * kcoskE2	; coefficient Y7_2
-kY7_3		=	0.14320549 * kcos3kA * (143 * ksinkE4 - 66 * ksinkE2 + 3) * kcoskE3	; coefficient Y7_3
-kY7_4		=	0.94991776 * kcos4kA * (13 * ksinkE3 - 3 * ksinkE) * kcoskE4	; coefficient Y7_4
-kY7_5		=	0.47495888 * kcos5kA * (13 * ksinkE2 - 1) * kcoskE5	; coefficient Y7_5
-kY7_6		=	2.421824596 * kcos6kA * ksinkE * kcoskE6		; coefficient Y7_6
-kY7_7		=	0.647259849 * kcos7kA * kcoskE7				; coefficient Y7_7
-
-
-; application of coefficient onto audio
-aY7_neg_7	=	asig * kY7_neg_7					; ACN-channel 49
-aY7_neg_6	=	asig * kY7_neg_6					; ACN-channel 50
-aY7_neg_5	=	asig * kY7_neg_5					; ACN-channel 51
-aY7_neg_4	=	asig * kY7_neg_4					; ACN-channel 52
-aY7_neg_3	=	asig * kY7_neg_3					; ACN-channel 53
-aY7_neg_2	=	asig * kY7_neg_2					; ACN-channel 54
-aY7_neg_1	=	asig * kY7_neg_1					; ACN-channel 55
-aY7_0		=	asig * kY7_0						; ACN-channel 56
-aY7_1		=	asig * kY7_1						; ACN-channel 57
-aY7_2		=	asig * kY7_2						; ACN-channel 58
-aY7_3		=	asig * kY7_3						; ACN-channel 59
-aY7_4		=	asig * kY7_4						; ACN-channel 60
-aY7_5		=	asig * kY7_5						; ACN-channel 61
-aY7_6		=	asig * kY7_6						; ACN-channel 62
-aY7_7		=	asig * kY7_7						; ACN-channel 63
-
-; writing ACN-channels to stream
-		zawm	aY7_neg_7, 49						; rewrite and mix zak-location 49 with ACN-channel 49
-		zawm	aY7_neg_6, 50						; rewrite and mix zak-location 50 with ACN-channel 50
-		zawm	aY7_neg_5, 51						; rewrite and mix zak-location 51 with ACN-channel 51
-		zawm	aY7_neg_4, 52						; rewrite and mix zak-location 52 with ACN-channel 52
-		zawm	aY7_neg_3, 53						; rewrite and mix zak-location 53 with ACN-channel 53
-		zawm	aY7_neg_2, 54						; rewrite and mix zak-location 54 with ACN-channel 54
-		zawm	aY7_neg_1, 55						; rewrite and mix zak-location 55 with ACN-channel 55
-		zawm	aY7_0, 56						; rewrite and mix zak-location 56 with ACN-channel 56
-		zawm	aY7_1, 57						; rewrite and mix zak-location 57 with ACN-channel 57
-		zawm	aY7_2, 58						; rewrite and mix zak-location 58 with ACN-channel 58
-		zawm	aY7_3, 59						; rewrite and mix zak-location 59 with ACN-channel 59
-		zawm	aY7_4, 60						; rewrite and mix zak-location 60 with ACN-channel 60
-		zawm	aY7_5, 61						; rewrite and mix zak-location 61 with ACN-channel 61
-		zawm	aY7_6, 62						; rewrite and mix zak-location 62 with ACN-channel 62
-		zawm	aY7_7, 63						; rewrite and mix zak-location 63 with ACN-channel 63
-
-
-exit:
-
-
-	endop
-	opcode Ambix_Encoding_High_Order_Blending_zak,0,akkk
-
-asig, kA, kE, korder	xin
-
-cycle: 										; start of (re)init pass
-
-kfade		=	frac(korder)						; take fractional part of order for fading
-korder		=	int(korder)						; take integer-part of order for specifieng the order
-iorder		=	i(korder)						; make it i-time for later processing
-
-printk		.5, korder
-printk		.5, kfade, 6
-
-
-		if		iorder !=	korder			then	; new reinit pass if order changes
-		reinit		cycle						; start reinit-pass from label "cycle"	
-		endif
-
-
-
-print		iorder
-
-
-; ZERO ORDER	****************************************************************
-aY0_0		=	asig							; ACN-channel 0 (W)
-		zawm	aY0_0,	0						; rewrite and mix zak-location 0 with ACN-cannel 0 (W)
-
-		if	iorder = 0	goto	exit				; go to end for 0th order encoding only
-
-
-; DEGREE - RADIANT CONVERSION
-kA		=	kA * 0.01745329252					; convert 0-360 degrees to radiant-expression
-kE		=	kE * 0.01745329252					; convert 0-90 degrees to radiant-expression
-
-
-; FIRST ORDER	****************************************************************
-ksinkA		=	sin(kA)							; calculate sin(kA) and write it to a variable
-kcoskA		=	cos(kA)							; calculate cos(kA) and write it to a variable
-ksinkE		=	sin(kE)							; calculate sin(kE) and write it to a variable
-kcoskE		=	cos(kE)							; calculate cos(kE) and write it to a variable
-
-
-kY1_neg_1	=	ksinkA * kcoskE						; coefficient Y1_-1 (Y)
-kY1_0		=	ksinkE							; coefficient Y1_0 (Z)
-kY1_1		=	kcoskA * kcoskE						; coefficient Y1_1 (X)
-
-; fading of spatial information
-		if	iorder == 1	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-kY1_neg_1	=	kY1_neg_1 * kfade					; fade ACN-channel 1 (Y)
-kY1_0		=	kY1_0 * kfade						; fade ACN-channel 2 (Z)
-kY1_1		=	kY1_1 * kfade						; fade ACN-channel 3 (X)
-		endif
-
-; application of coefficient onto audio
-aY1_neg_1	=	asig * kY1_neg_1					; ACN-channel 1 (Y)
-aY1_0		=	asig * kY1_0						; ACN-channel 2 (Z)
-aY1_1		=	asig * kY1_1						; ACN-channel 3 (X)
-
-; writing ACN-channels to stream
-		zawm	aY1_neg_1, 1						; rewrite and mix zak-location 1 with ACN-cannel 1 (Y)
-		zawm	aY1_0, 2						; rewrite and mix zak-location 2 with ACN-cannel 2 (Z)
-		zawm	aY1_1, 3						; rewrite and mix zak-location 3 with ACN-cannel 3 (X)
-
-		if	iorder = 1	goto	exit				; go to end for 1st order encoding only
-
-
-
-; SECOND ORDER	****************************************************************
-ksin2kA		=	sin(2 * kA)						; calculate sin(2 * kA) and write it to a variable
-ksin2kE		=	sin(2 * kE)						; calculate sin(2 * kE) and write it to a variable
-kcos2kA		=	cos(2 * kA)						; calculate cos(2 * kA) and write it to a variable
-
-ksinkE2		=	ksinkE^2						; calculate (sin(kE))^2 and write it to a variable
-kcoskE2		=	kcoskE^2						; calculate (cos(kE))^2 and write it to a variable
-
-; calculation of coefficient
-; sqrt(3/4)	=	0.866025404
-kY2_neg_2	=	0.866025404 * ksin2kA * kcoskE2				; coefficient Y2_-2	(V)
-kY2_neg_1	=	0.866025404 * ksinkA * ksin2kE				; coefficient Y2_-1	(T)
-kY2_0		=	0.5 * (3 * ksinkE2 -1)					; coefficient Y2_0	(R)
-kY2_1		=	0.866025404 * kcoskA * ksin2kE				; coefficient Y2_1	(S)
-kY2_2		=	0.866025404 * kcos2kA * kcoskE2				; coefficient Y2_2	(U)
-
-
-; fading of spatial information
-		if	iorder == 2	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-kY2_neg_2	=	kY2_neg_2 * kfade					; fade ACN-channel 4 (V)
-kY2_neg_1	=	kY2_neg_1 * kfade					; fade ACN-channel 5 (T)
-kY2_0		=	kY2_0 * kfade						; fade ACN-channel 6 (R)
-kY2_1		=	kY2_1 * kfade						; fade ACN-channel 7 (S)
-kY2_2		=	kY2_2 * kfade						; fade ACN-channel 8 (U)
-		endif
-
-; application of coefficient onto audio
-aY2_neg_2	=	asig * kY2_neg_2					; ACN-channel 4 (V)
-aY2_neg_1	=	asig * kY2_neg_1					; ACN-channel 5 (T)
-aY2_0		=	asig * kY2_0						; ACN-channel 6 (R)
-aY2_1		=	asig * kY2_1						; ACN-channel 7 (S)
-aY2_2		=	asig * kY2_2						; ACN-channel 8 (U)
-
-; writing ACN-channels to stream
-		zawm	aY2_neg_2, 4						; rewrite and mix zak-location 4 with ACN-cannel 4 (V)
-		zawm	aY2_neg_1, 5						; rewrite and mix zak-location 5 with ACN-cannel 5 (T)
-		zawm	aY2_0,	6						; rewrite and mix zak-location 6 with ACN-cannel 6 (R)
-		zawm	aY2_1,	7						; rewrite and mix zak-location 7 with ACN-cannel 7 (S)
-		zawm	aY2_2,	8						; rewrite and mix zak-location 8 with ACN-cannel 8 (U)
-
-		if	iorder = 2	goto	exit				; go to end for 2nd order encoding only
-
-
-
-
-; THIRD ORDER	****************************************************************
-ksin3kA		=	sin(3 * kA)						; calculate sin(3 * kA) and write it to a variable
-kcos3kA		=	cos(3 * kA)						; calculate cos(3 * kA) and write it to a variable
-
-kcoskE3		=	kcoskE^3						; calculate (cos(kE))^3 and write it to a variable
-
-; calculation of coefficient
-; sqrt(5/8)	=	0.790569415
-; sqrt(15/4)	=	1.936491673
-; sqrt(3/8)	=	0.612372436
-kY3_neg_3	=	0.790569415 * ksin3kA * kcoskE3				; coefficient Y3_-3 (Q)
-kY3_neg_2	=	1.936491673 * ksin2kA * ksinkE * kcoskE2		; coefficient Y3_-2 (O)
-kY3_neg_1	=	0.612372436 * ksinkA * kcoskE * (5 * ksinkE2 - 1)	; coefficient Y3_-1 (M)
-kY3_0		=	0.5 * ksinkE * (5 * ksinkE2 - 3)			; coefficient Y3_0 (K)
-kY3_1		=	0.612372436 * kcoskA * kcoskE * (5 * ksinkE2 - 1)	; coefficient Y3_1 (L)
-kY3_2		=	1.936491673 * kcos2kA * ksinkE * kcoskE2		; coefficient Y3_2 (N)
-kY3_3		=	0.790569415 * kcos3kA * kcoskE3				; coefficient Y3_3 (P)
-
-; fading of spatial information
-		if	iorder == 3	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-kY3_neg_3	=	kY3_neg_3 * kfade					; fade ACN-channel 9 (Q)
-kY3_neg_2	=	kY3_neg_2 * kfade					; fade ACN-channel 10 (O)
-kY3_neg_1	=	kY3_neg_1 * kfade					; fade ACN-channel 11 (M)
-kY3_0		=	kY3_0 * kfade						; fade ACN-channel 12 (K)
-kY3_1		=	kY3_1 * kfade						; fade ACN-channel 13 (L)
-kY3_2		=	kY3_2 * kfade						; fade ACN-channel 14 (N)
-kY3_3		=	kY3_3 * kfade						; fade ACN-channel 15 (P)
-		endif
-
-; application of coefficient onto audio
-aY3_neg_3	=	asig * kY3_neg_3					; ACN-channel 9 (Q)
-aY3_neg_2	=	asig * kY3_neg_2					; ACN-channel 10 (O)
-aY3_neg_1	=	asig * kY3_neg_1					; ACN-channel 11 (M)
-aY3_0		=	asig * kY3_0						; ACN-channel 12 (K)
-aY3_1		=	asig * kY3_1						; ACN-channel 13 (L)
-aY3_2		=	asig * kY3_2						; ACN-channel 14 (N)
-aY3_3		=	asig * kY3_3						; ACN-channel 15 (P)
-
-; writing ACN-channels to stream
-		zawm	aY3_neg_3, 9						; rewrite and mix zak-location 9 with ACN-cannel 9 (Q)
-		zawm	aY3_neg_2, 10						; rewrite and mix zak-location 10 with ACN-cannel 10 (O)
-		zawm	aY3_neg_1, 11						; rewrite and mix zak-location 11 with ACN-cannel 11 (M)
-		zawm	aY3_0,	12						; rewrite and mix zak-location 12 with ACN-cannel 12 (K)
-		zawm	aY3_1,	13						; rewrite and mix zak-location 13 with ACN-cannel 13 (L)
-		zawm	aY3_2,	14						; rewrite and mix zak-location 14 with ACN-cannel 14 (N)
-		zawm	aY3_3,	15						; rewrite and mix zak-location 15 with ACN-cannel 15 (P)
-
-
-		if	iorder = 3	goto	exit				; go to end for 3rd order encoding only
-
-
-
-
-; FOURTH ORDER	****************************************************************
-ksin4kA		=	sin(4 * kA)						; calculate sin(4 * kA) and write it to a variable
-kcos4kA		=	cos(4 * kA)						; calculate cos(4 * kA) and write it to a variable
-
-ksinkE_sq2	=	sin(kE)^2						; calculate sin(kE)^2 and write it to a variable
-ksinkE_sq4	=	sin(kE)^4						; calculate sin(kE)^4 and write it to a variable
-
-kcoskE4		=	kcoskE^4						; calculate (cos(kE))^4 and write it to a variable
-
-; calculation of coefficient
-; sqrt(35/64)	=	0.739509973
-; sqrt(35/8)	=	2.091650066
-; sqrt(5/16)	=	0.559016994
-; sqrt(5/32)	=	0.395284708
-; 1/8		=	0.125
-kY4_neg_4	=	0.739509973 * ksin4kA * kcoskE4				; coefficient Y4_-4
-kY4_neg_3	=	2.091650066 * ksin3kA * ksinkE * kcoskE3		; coefficient Y4_-3
-kY4_neg_2	=	0.559016994 * ksin2kA * kcoskE2 * (7 * ksinkE2 - 1)	; coefficient Y4_-2
-kY4_neg_1	=	0.395284708 * ksinkA * ksin2kE * (7 * ksinkE2 - 3)	; coefficient Y4_-1
-kY4_0		=	0.125 * (35 * ksinkE_sq4 - 30 * ksinkE_sq2 + 3)		; coefficient Y4_0
-kY4_1		=	0.395284708 * kcoskA * ksin2kE * (7 * ksinkE2 - 3)	; coefficient Y4_1
-kY4_2		=	0.559016994 * kcos2kA * kcoskE2 * (7 * ksinkE2 - 1)	; coefficient Y4_2
-kY4_3		=	2.091650066 * kcos3kA * ksinkE * kcoskE3		; coefficient Y4_3
-kY4_4		=	0.739509973 * kcos4kA * kcoskE4				; coefficient Y4_4
-
-; fading of spatial information
-		if	iorder == 4	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-kY4_neg_4	=	kY4_neg_4 * kfade					; fade ACN-channel 16
-kY4_neg_3	=	kY4_neg_3 * kfade					; fade ACN-channel 17
-kY4_neg_2	=	kY4_neg_2 * kfade					; fade ACN-channel 18
-kY4_neg_1	=	kY4_neg_1 * kfade					; fade ACN-channel 19
-kY4_0		=	kY4_0 * kfade						; fade ACN-channel 20
-kY4_1		=	kY4_1 * kfade						; fade ACN-channel 21
-kY4_2		=	kY4_2 * kfade						; fade ACN-channel 22
-kY4_3		=	kY4_3 * kfade						; fade ACN-channel 23
-kY4_4		=	kY4_4 * kfade						; fade ACN-channel 24
-		endif
-
-; application of coefficient onto audio
-aY4_neg_4	=	asig * kY4_neg_4					; ACN-channel 16
-aY4_neg_3	=	asig * kY4_neg_3					; ACN-channel 17
-aY4_neg_2	=	asig * kY4_neg_2					; ACN-channel 18
-aY4_neg_1	=	asig * kY4_neg_1					; ACN-channel 19
-aY4_0		=	asig * kY4_0						; ACN-channel 20
-aY4_1		=	asig * kY4_1						; ACN-channel 21
-aY4_2		=	asig * kY4_2						; ACN-channel 22
-aY4_3		=	asig * kY4_3						; ACN-channel 23
-aY4_4		=	asig * kY4_4						; ACN-channel 24
-
-; writing ACN-channels to stream
-		zawm	aY4_neg_4, 16						; rewrite and mix zak-location 16 with ACN-channel 16
-		zawm	aY4_neg_3, 17						; rewrite and mix zak-location 17 with ACN-channel 17
-		zawm	aY4_neg_2, 18						; rewrite and mix zak-location 18 with ACN-channel 18
-		zawm	aY4_neg_1, 19						; rewrite and mix zak-location 19 with ACN-channel 19
-		zawm	aY4_0, 20						; rewrite and mix zak-location 20 with ACN-channel 20
-		zawm	aY4_1, 21						; rewrite and mix zak-location 21 with ACN-channel 21
-		zawm	aY4_2, 22						; rewrite and mix zak-location 22 with ACN-channel 22
-		zawm	aY4_3, 23						; rewrite and mix zak-location 23 with ACN-channel 23
-		zawm	aY4_4, 24						; rewrite and mix zak-location 24 with ACN-channel 24
-
-		if	iorder = 4	goto	exit				; go to end for 4th order encoding only
-
-
-
-; FIFTH ORDER	****************************************************************
-ksinkE_sq3	=	sin(kE)^3						; calculate sin(kE)^3 and write it to a variable
-
-ksin5kA		=	sin(5 * kA)						; calculate sin(5 * kA) and write it to a variable
-kcos5kA		=	cos(5 * kA)						; calculate cos(5 * kA) and write it to a variable
-
-ksinkE4		=	ksinkE^4						; calculate (sin(kE))^4 and write it to a variable
-
-ksinkE5		=	ksinkE^5						; calculate (sin(kE))^5 and write it to a variable
-kcoskE5		=	kcoskE^5						; calculate (cos(kE))^5 and write it to a variable
-
-; calculation of coefficient
-; sqrt(63/128)	=	0.70156076
-; sqrt(315/64)	=	2.218529919
-; sqrt(35/128)	=	0.522912517
-; sqrt(105/16)	=	2.561737691
-; sqrt(15/64)	=	0.484122918
-; 1/8		=	0.125
-kY5_neg_5	=	0.70156076 * ksin5kA * kcoskE5				; coefficient Y5_-5
-kY5_neg_4	=	2.218529919 * ksin4kA * ksinkE * kcoskE4		; coefficient Y5_-4
-kY5_neg_3	=	0.522912517 * ksin3kA * kcoskE3 * (9 * ksinkE2 - 1)	; coefficient Y5_-3
-kY5_neg_2	=	2.561737691 * ksin2kA * ksinkE * kcoskE2 * (3 * ksinkE2 - 1)	; coefficient Y5_-2
-kY5_neg_1	=	0.484122918 * ksinkA * kcoskE * (21 * ksinkE4 - 14 * ksinkE2 + 1); coefficient Y5_-1
-kY5_0		=	0.125 * (63 * ksinkE5 - 70 * ksinkE_sq3 + 15 * ksinkE)	; coefficient Y5_0
-kY5_1		=	0.484122918 * kcoskA * kcoskE * (21 * ksinkE4 - 14 * ksinkE2 + 1); coefficient Y5_1
-kY5_2		=	2.561737691 * kcos2kA * ksinkE * kcoskE2 * (3 * ksinkE2 - 1)	; coefficient Y5_2
-kY5_3		=	0.522912517 * kcos3kA * kcoskE3 * (9 * ksinkE2 - 1)	; coefficient Y5_3
-kY5_4		=	2.218529919 * kcos4kA * ksinkE * kcoskE4		; coefficient Y5_4
-kY5_5		=	0.70156076 * kcos5kA * kcoskE5				; coefficient Y5_5
-
-; fading of spatial information
-		if	iorder == 5	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-kY5_neg_5	=	kY5_neg_5 * kfade					; fade ACN-channel 25
-kY5_neg_4	=	kY5_neg_4 * kfade					; fade ACN-channel 26
-kY5_neg_3	=	kY5_neg_3 * kfade					; fade ACN-channel 27
-kY5_neg_2	=	kY5_neg_2 * kfade					; fade ACN-channel 28
-kY5_neg_1	=	kY5_neg_1 * kfade					; fade ACN-channel 29
-kY5_0		=	kY5_0 * kfade						; fade ACN-channel 30
-kY5_1		=	kY5_1 * kfade						; fade ACN-channel 31
-kY5_2		=	kY5_2 * kfade						; fade ACN-channel 32
-kY5_3		=	kY5_3 * kfade						; fade ACN-channel 33
-kY5_4		=	kY5_4 * kfade						; fade ACN-channel 34
-kY5_5		=	kY5_5 * kfade						; fade ACN-channel 35
-		endif
-
-; application of coefficient onto audio
-aY5_neg_5	=	asig * kY5_neg_5					; ACN-channel 25
-aY5_neg_4	=	asig * kY5_neg_4					; ACN-channel 26
-aY5_neg_3	=	asig * kY5_neg_3					; ACN-channel 27
-aY5_neg_2	=	asig * kY5_neg_2					; ACN-channel 28
-aY5_neg_1	=	asig * kY5_neg_1					; ACN-channel 29
-aY5_0		=	asig * kY5_0						; ACN-channel 30
-aY5_1		=	asig * kY5_1						; ACN-channel 31
-aY5_2		=	asig * kY5_2						; ACN-channel 32
-aY5_3		=	asig * kY5_3						; ACN-channel 33
-aY5_4		=	asig * kY5_4						; ACN-channel 34
-aY5_5		=	asig * kY5_5						; ACN-channel 35
-
-; writing ACN-channels to stream
-		zawm	aY5_neg_5, 25						; rewrite and mix zak-location 25 with ACN-channel 25
-		zawm	aY5_neg_4, 26						; rewrite and mix zak-location 26 with ACN-channel 26
-		zawm	aY5_neg_3, 27						; rewrite and mix zak-location 27 with ACN-channel 27
-		zawm	aY5_neg_2, 28						; rewrite and mix zak-location 28 with ACN-channel 28
-		zawm	aY5_neg_1, 29						; rewrite and mix zak-location 29 with ACN-channel 29
-		zawm	aY5_0, 30						; rewrite and mix zak-location 30 with ACN-channel 30
-		zawm	aY5_1, 31						; rewrite and mix zak-location 31 with ACN-channel 31
-		zawm	aY5_2, 32						; rewrite and mix zak-location 32 with ACN-channel 32
-		zawm	aY5_3, 33						; rewrite and mix zak-location 33 with ACN-channel 33
-		zawm	aY5_4, 34						; rewrite and mix zak-location 34 with ACN-channel 34
-		zawm	aY5_5, 35						; rewrite and mix zak-location 35 with ACN-channel 35
-
-		if	iorder = 5	goto	exit				; go to end for 5th order encoding only
-
-
-
-; SIXTH ORDER	****************************************************************
-ksin6kA		=	sin(6 * kA)						; calculate sin(6 * kA) and write it to a variable
-kcos6kA		=	cos(6 * kA)						; calculate cos(6 * kA) and write it to a variable
-
-ksinkE6		=	ksinkE^6						; calculate (sin(kE))^6 and write it to a variable
-kcoskE6		=	kcoskE^6						; calculate (cos(kE))^6 and write it to a variable
-
-; calculation of coefficient
-; 1/16 * sqrt(231/2)	=	0.0625 * 10.74709263	=	0.671693289	
-; 3/8 * sqrt(77/2)	=	0.375 * 6.204836823	=	2.326813809
-; 3/16 * sqrt(7)		=	0.1875 * 2.645751311	=	0.496078371
-; 1/8 * sqrt(105/2)	=	0.125 * 7.245688373	=	0.905711047
-; 1/16 * sqrt(105/2)	=	0.0625 * 7.245688373	=	0.452855523
-; 1/16 * sqrt(21)	=	0.0625 * 4.582575695	=	0.286410981
-; 1/16			=	0.0625
-kY6_neg_6	=	0.671693289 * ksin6kA * kcoskE6				; coefficient Y6_-6
-kY6_neg_5	=	2.326813809 * ksin5kA * ksinkE * kcoskE5		; coefficient Y6_-5
-kY6_neg_4	=	0.496078371 * ksin4kA * kcoskE4 * (11 * ksinkE2 - 1)	; coefficient Y6_-4
-kY6_neg_3	=	0.905711047 * ksin3kA * ksinkE * kcoskE3 * (11 * ksinkE2 - 3)	; coefficient Y6_-3
-kY6_neg_2	=	0.452855523 * ksin2kA * kcoskE2 * (33 * ksinkE4 - 18 * ksinkE2 + 1)	; coefficient Y6_-2
-kY6_neg_1	=	0.286410981 * ksinkA * ksin2kE * (33 * ksinkE4 - 30 * ksinkE2 + 5)	; coefficient Y6_-1
-kY6_0		=	0.0625 * (231 * ksinkE6 - 315 * ksinkE4 + 105 * ksinkE2 - 5)	; coefficient Y6_0
-kY6_1		=	0.286410981 * kcoskA * ksin2kE * (33 * ksinkE4 - 30 * ksinkE2 + 5)	; coefficient Y6_1
-kY6_2		=	0.452855523 * kcos2kA * kcoskE2 * (33 * ksinkE4 - 18 * ksinkE2 + 1)	; coefficient Y6_2
-kY6_3		=	0.905711047 * kcos3kA * ksinkE * kcoskE3 * (11 * ksinkE2 - 3)	; coefficient Y6_3
-kY6_4		=	0.496078371 * kcos4kA * kcoskE4 * (11 * ksinkE2 - 1)	; coefficient Y6_4
-kY6_5		=	2.326813809 * kcos5kA * ksinkE  * kcoskE5		; coefficient Y6_5
-kY6_6		=	0.671693289 * kcos6kA * kcoskE6				; coefficient Y6_6
-
-; fading of spatial information
-		if	iorder == 6	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-kY6_neg_6	=	kY6_neg_6 * kfade					; fade ACN-channel 36
-kY6_neg_5	=	kY6_neg_5 * kfade					; fade ACN-channel 37
-kY6_neg_4	=	kY6_neg_4 * kfade					; fade ACN-channel 38
-kY6_neg_3	=	kY6_neg_3 * kfade					; fade ACN-channel 39
-kY6_neg_2	=	kY6_neg_2 * kfade					; fade ACN-channel 40
-kY6_neg_1	=	kY6_neg_1 * kfade					; fade ACN-channel 41
-kY6_0		=	kY6_0 * kfade						; fade ACN-channel 42
-kY6_1		=	kY6_1 * kfade						; fade ACN-channel 43
-kY6_2		=	kY6_2 * kfade						; fade ACN-channel 44
-kY6_3		=	kY6_3 * kfade						; fade ACN-channel 45
-kY6_4		=	kY6_4 * kfade						; fade ACN-channel 46
-kY6_5		=	kY6_5 * kfade						; fade ACN-channel 47
-kY6_6		=	kY6_6 * kfade						; fade ACN-channel 48
-		endif
-
-; application of coefficient onto audio
-aY6_neg_6	=	asig * kY6_neg_6					; ACN-channel 36
-aY6_neg_5	=	asig * kY6_neg_5					; ACN-channel 37
-aY6_neg_4	=	asig * kY6_neg_4					; ACN-channel 38
-aY6_neg_3	=	asig * kY6_neg_3					; ACN-channel 39
-aY6_neg_2	=	asig * kY6_neg_2					; ACN-channel 40
-aY6_neg_1	=	asig * kY6_neg_1					; ACN-channel 41
-aY6_0		=	asig * kY6_0						; ACN-channel 42
-aY6_1		=	asig * kY6_1						; ACN-channel 43
-aY6_2		=	asig * kY6_2						; ACN-channel 44
-aY6_3		=	asig * kY6_3						; ACN-channel 45
-aY6_4		=	asig * kY6_4						; ACN-channel 46
-aY6_5		=	asig * kY6_5						; ACN-channel 47
-aY6_6		=	asig * kY6_6						; ACN-channel 48
-
-; writing ACN-channels to stream
-		zawm	aY6_neg_6, 36						; rewrite and mix zak-location 36 with ACN-channel 36
-		zawm	aY6_neg_5, 37						; rewrite and mix zak-location 37 with ACN-channel 37
-		zawm	aY6_neg_4, 38						; rewrite and mix zak-location 38 with ACN-channel 38
-		zawm	aY6_neg_3, 39						; rewrite and mix zak-location 39 with ACN-channel 39
-		zawm	aY6_neg_2, 40						; rewrite and mix zak-location 40 with ACN-channel 40
-		zawm	aY6_neg_1, 41						; rewrite and mix zak-location 41 with ACN-channel 41
-		zawm	aY6_0, 42						; rewrite and mix zak-location 42 with ACN-channel 42
-		zawm	aY6_1, 43						; rewrite and mix zak-location 43 with ACN-channel 43
-		zawm	aY6_2, 44						; rewrite and mix zak-location 44 with ACN-channel 44
-		zawm	aY6_3, 45						; rewrite and mix zak-location 45 with ACN-channel 45
-		zawm	aY6_4, 46						; rewrite and mix zak-location 46 with ACN-channel 46
-		zawm	aY6_5, 47						; rewrite and mix zak-location 47 with ACN-channel 47
-		zawm	aY6_6, 48						; rewrite and mix zak-location 48 with ACN-channel 48
-
-		if	iorder = 6	goto	exit				; go to end for 6th order encoding only
-
-
-
-
-; SEVENTH ORDER	****************************************************************
-ksin7kA		=	sin(7 * kA)						; calculate sin(7 * kA) and write it to a variable
-kcos7kA		=	cos(7 * kA)						; calculate cos(7 * kA) and write it to a variable
-
-ksinkE3		=	ksinkE^3						; calculate sin(kE)^3 and write it to a variable
-
-ksinkE7		=	ksinkE^7						; calculate (sin(kE))^7 and write it to a variable
-kcoskE7		=	kcoskE^7						; calculate (cos(kE))^7 and write it to a variable
-
-; calculation of coefficient
-; 1/32 * sqrt(429)	=	0.03125 * 20.712315177	=	0.647259849
-; 1/16 * sqrt(3003/2)	=	0.0625 * 38.74919354	=	2.421824596
-; 1/32 * sqrt(231)	=	0.03125 * 15.198684154	=	0.47495888
-; 1/16 * sqrt(231)	=	0.0625 * 15.198684154	=	0.94991776
-; 1/32 * sqrt(21)	=	0.03125 * 4.582575695	=	0.14320549
-; 1/16 * sqrt(21/2)	=	0.0625 * 3.240370349	=	0.202523147
-; 1/32 * sqrt(7)		=	0.03125 * 2.645751311	=	0.082679728
-; 1/16			=	0.0625	
-kY7_neg_7	=	0.647259849 * ksin7kA * kcoskE7				; coefficient Y7_-7
-kY7_neg_6	=	2.421824596 * ksin6kA * ksinkE * kcoskE6		; coefficient Y7_-6
-kY7_neg_5	=	0.47495888 * ksin5kA * (13 * ksinkE2 - 1) * kcoskE5	; coefficient Y7_-5
-kY7_neg_4	=	0.94991776 * ksin4kA * (13 * ksinkE3 - 3 * ksinkE) * kcoskE4	; coefficient Y7_-4
-kY7_neg_3	=	0.14320549 * ksin3kA * (143 * ksinkE4 - 66 * ksinkE2 + 3) * kcoskE3	; coefficient Y7_-3
-kY7_neg_2	=	0.202523147 * ksin2kA * (143 * ksinkE5 - 110 * ksinkE3 + 15 * ksinkE) * kcoskE2	; coefficient Y7_-2
-kY7_neg_1	=	0.082679728 * ksinkA * (429 * ksinkE6 - 495 * ksinkE4 + 135 * ksinkE2 - 5) * kcoskE	; coefficient Y7_-1
-kY7_0		=	0.0625 * (429 * ksinkE7 - 693 * ksinkE5 + 315 * ksinkE3 - 35 * ksinkE)	; coefficient Y7_0
-kY7_1		=	0.082679728 * kcoskA * (429 * ksinkE6 - 495 * ksinkE4 + 135 * ksinkE2 - 5) * kcoskE	; coefficient Y7_1
-kY7_2		=	0.202523147 * kcos2kA * (143 * ksinkE5 - 110 * ksinkE3 + 15 * ksinkE) * kcoskE2	; coefficient Y7_2
-kY7_3		=	0.14320549 * kcos3kA * (143 * ksinkE4 - 66 * ksinkE2 + 3) * kcoskE3	; coefficient Y7_3
-kY7_4		=	0.94991776 * kcos4kA * (13 * ksinkE3 - 3 * ksinkE) * kcoskE4	; coefficient Y7_4
-kY7_5		=	0.47495888 * kcos5kA * (13 * ksinkE2 - 1) * kcoskE5	; coefficient Y7_5
-kY7_6		=	2.421824596 * kcos6kA * ksinkE * kcoskE6		; coefficient Y7_6
-kY7_7		=	0.647259849 * kcos7kA * kcoskE7				; coefficient Y7_7
-
-; fading of spatial information
-		if	iorder == 7	&&	kfade != 0	then		; fade coefficient if there is a fraction of an order present
-
-kY7_neg_7	=	kY7_neg_7 * kfade					; fade ACN-channel 49
-kY7_neg_6	=	kY7_neg_6 * kfade					; fade ACN-channel 50
-kY7_neg_5	=	kY7_neg_5 * kfade					; fade ACN-channel 51
-kY7_neg_4	=	kY7_neg_4 * kfade					; fade ACN-channel 52
-kY7_neg_3	=	kY7_neg_3 * kfade					; fade ACN-channel 53
-kY7_neg_2	=	kY7_neg_2 * kfade					; fade ACN-channel 54
-kY7_neg_1	=	kY7_neg_1 * kfade					; fade ACN-channel 55
-kY7_0		=	kY7_0 * kfade						; fade ACN-channel 56
-kY7_1		=	kY7_1 * kfade						; fade ACN-channel 57
-kY7_2		=	kY7_2 * kfade						; fade ACN-channel 58
-kY7_3		=	kY7_3 * kfade						; fade ACN-channel 59
-kY7_4		=	kY7_4 * kfade						; fade ACN-channel 60
-kY7_5		=	kY7_5 * kfade						; fade ACN-channel 61
-kY7_6		=	kY7_6 * kfade						; fade ACN-channel 62
-kY7_7		=	kY7_7 * kfade						; fade ACN-channel 63
-		endif
-
-aY7_neg_7	=	asig * kY7_neg_7					; ACN-channel 49
-aY7_neg_6	=	asig * kY7_neg_6					; ACN-channel 50
-aY7_neg_5	=	asig * kY7_neg_5					; ACN-channel 51
-aY7_neg_4	=	asig * kY7_neg_4					; ACN-channel 52
-aY7_neg_3	=	asig * kY7_neg_3					; ACN-channel 53
-aY7_neg_2	=	asig * kY7_neg_2					; ACN-channel 54
-aY7_neg_1	=	asig * kY7_neg_1					; ACN-channel 55
-aY7_0		=	asig * kY7_0						; ACN-channel 56
-aY7_1		=	asig * kY7_1						; ACN-channel 57
-aY7_2		=	asig * kY7_2						; ACN-channel 58
-aY7_3		=	asig * kY7_3						; ACN-channel 59
-aY7_4		=	asig * kY7_4						; ACN-channel 60
-aY7_5		=	asig * kY7_5						; ACN-channel 61
-aY7_6		=	asig * kY7_6						; ACN-channel 62
-aY7_7		=	asig * kY7_7						; ACN-channel 63
-
-; writing ACN-channels to stream
-		zawm	aY7_neg_7, 49						; rewrite and mix zak-location 49 with ACN-channel 49
-		zawm	aY7_neg_6, 50						; rewrite and mix zak-location 50 with ACN-channel 50
-		zawm	aY7_neg_5, 51						; rewrite and mix zak-location 51 with ACN-channel 51
-		zawm	aY7_neg_4, 52						; rewrite and mix zak-location 52 with ACN-channel 52
-		zawm	aY7_neg_3, 53						; rewrite and mix zak-location 53 with ACN-channel 53
-		zawm	aY7_neg_2, 54						; rewrite and mix zak-location 54 with ACN-channel 54
-		zawm	aY7_neg_1, 55						; rewrite and mix zak-location 55 with ACN-channel 55
-		zawm	aY7_0, 56						; rewrite and mix zak-location 56 with ACN-channel 56
-		zawm	aY7_1, 57						; rewrite and mix zak-location 57 with ACN-channel 57
-		zawm	aY7_2, 58						; rewrite and mix zak-location 58 with ACN-channel 58
-		zawm	aY7_3, 59						; rewrite and mix zak-location 59 with ACN-channel 59
-		zawm	aY7_4, 60						; rewrite and mix zak-location 60 with ACN-channel 60
-		zawm	aY7_5, 61						; rewrite and mix zak-location 61 with ACN-channel 61
-		zawm	aY7_6, 62						; rewrite and mix zak-location 62 with ACN-channel 62
-		zawm	aY7_7, 63						; rewrite and mix zak-location 63 with ACN-channel 63
-
-
-exit:
-		rireturn							; end of (re)init pass
-
-
-	endop
-	opcode Diff_Reflection,0,akkkkkkiiiiii
+opcode VBAP_mix,0,ak
+  asig, kA xin
+  aSpeakers[] vbap asig, kA
+  spatial_bus_mix gaVbap, aSpeakers
+endop
+
+	opcode Diff_Reflection,0,akkkkkkiiii
 
 ; INPUT
-asig, kA, kE, kD, kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall, iref	xin		; polar and carthesian coordinates of source in radians, 
+asig, kA, kE, kD, kx, ky, kz, idamp, ilfboost, iwall, iref	xin		; polar and carthesian coordinates of source in radians,
 												; difference of source and wall
 												; wall
 												; number of reflection
-iorder		=		(iorder >	3		?	3	:	iorder)	; encode diffuse reflection only up to 3rd order
 
 ; calculation of points of reflection
 ; frontwall= 1
@@ -6192,26 +5217,18 @@ kEref		=		kEref * 57.295779513						; convert elevation from radiant to degree
 
 
 
-; ENCODING 2nd/3rd ORDER + ZAK-WRITING UNIT
+; VBAP SPEAKER ROUTING
 
 ; ******************************************************************************
 ; ENCODING + OUTPUT UNIT
 ; ******************************************************************************		
 
 
-		if		imethod	=  	0	then			; use VBAP method of spatialisation
-		VBAP_zak				asigref, kAref		; read in UDO
-
-		elseif		imethod	=  	1	then			; encode in FuMa set of equations, 2nd - 3rd order
-		FuMa_Encoding_2nd_3rd_Order_zak		asigref, kAref, kEref, iorder	; read in UDO
-
-		elseif		imethod	=  	2	then			; encode in ACN order of channels SN3D, 1st - 7th order
-		Ambix_Encoding_High_Order_zak		asigref, kAref, kEref, iorder	; read in UDO
-		endif
+  VBAP_mix asigref, kAref
 
 
 	endop
-	opcode Diffuse_Early_Reflections_zak,0,akkkiiiiiiii
+	opcode Diffuse_Early_Reflections_vbap,0,akkkiiiiii
 
 
 ; ifrontwall	- position of frontwall at the x-axis
@@ -6220,12 +5237,10 @@ kEref		=		kEref * 57.295779513						; convert elevation from radiant to degree
 ; idamp 	- damping factor of the reflecting surface (gain of reverb)
 ; ihighdamp 	- absorbtion characteristics of the wall in respect to high frequencies: frequencies above ihighdamp get filtered out
 ; ilfboost	- low frequency boost for sources near a wall
-; imethod	- method of encoding
-; iorder	- order of Ambisonic encoding
 
 
 ; TRAJECTORY AND SIGNAL READ IN
-asig, kA, kE, kD, ifrontwall, isidewall, iceiling, idamp, ihighdamp, ilfboost, imethod, iorder 	xin     
+asig, kA, kE, kD, ifrontwall, isidewall, iceiling, idamp, ihighdamp, ilfboost 	xin
 
 ; DEGREE - RADIANT CONVERSION
 kA		=		kA * 0.01745329252 						; convert 0-360 degrees to radiant-expression
@@ -6251,20 +5266,20 @@ iwall5		=		iceiling							; assign distance of the wall
 iwall6		=		-iceiling							; assign distance of the wall
 
 
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall1, 1
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall2, 2
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall3, 3
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall4, 4
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall5, 5
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, imethod, iorder, iwall6, 6
+Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall1, 1
+Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall2, 2
+Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall3, 3
+Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall4, 4
+Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall5, 5
+Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall6, 6
 
 
 	endop
-	opcode Spec_Reflection,0,akkkkkkiiiiii
+	opcode Spec_Reflection,0,akkkkkkiiii
 
 
 ; input
-asig, kA, kE, kx, ky, kz, kdiff, idamp, ilfboost, imethod, iorder, iwall, iref	xin		; polar and carthesian coordinates of source in raqdians, 
+asig, kA, kE, kx, ky, kz, kdiff, idamp, ilfboost, iwall, iref	xin		; polar and carthesian coordinates of source in raqdians,
 												; difference of source and wall
 												; wall
 												; number of reflection
@@ -6375,36 +5390,26 @@ kEref		=		kEref * 57.295779513						; convert elevation from radiant to degree
 
 
 
-; ENCODING 2nd/3rd ORDER + ZAK-WRITING UNIT
+; VBAP SPEAKER ROUTING
 
 ; ******************************************************************************
 ; ENCODING + OUTPUT UNIT
 ; ******************************************************************************		
 
 
-		if		imethod	=  	0	then					; use VBAP method of spatialisation
-		VBAP_zak				asigref, kAref				; read in UDO
-
-		elseif		imethod	=  	1	then					; encode in FuMa set of equations, 2nd - 3rd order
-		FuMa_Encoding_2nd_3rd_Order_zak		asigref, kAref, kEref, iorder		; read in UDO
-
-		elseif		imethod	=  	2	then					; encode in ACN order of channels SN3D, 1st - 7th order
-		Ambix_Encoding_High_Order_zak		asigref, kAref, kEref, iorder		; read in UDO
-		endif
+  VBAP_mix asigref, kAref
 
 	endop
-	opcode Specular_Early_Reflections_zak,0,akkkiiiiiiii
+	opcode Specular_Early_Reflections_vbap,0,akkkiiiiii
 
 
 ; ifrontwall					- position of frontwall at the x-axis
 ; isidewall					- position of sidewall at the y-axis
 ; iceiling					- height of the ceiling measured from the zero-point of the coordinate-system
-; imethod					- method of encoding
-; iorder					- order of Ambisonic encoding
 
 		
 
-asig, kA, kE, kD, ifrontwall, isidewall, iceiling, idamp, ihighdamp, ilfboost, imethod, iorder 	xin
+asig, kA, kE, kD, ifrontwall, isidewall, iceiling, idamp, ihighdamp, ilfboost 	xin
 
 
 
@@ -6443,12 +5448,12 @@ asig		tone		asig, ihighdamp							; filtering of high frequencies due to absorbt
 
 
 
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff1, idamp, ilfboost, imethod, iorder, iwall1, 1
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff2, idamp, ilfboost, imethod, iorder, iwall2, 2
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff3, idamp, ilfboost, imethod, iorder, iwall3, 3
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff4, idamp, ilfboost, imethod, iorder, iwall4, 4
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff5, idamp, ilfboost, imethod, iorder, iwall5, 5
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff6, idamp, ilfboost, imethod, iorder, iwall6, 6
+Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff1, idamp, ilfboost, iwall1, 1
+Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff2, idamp, ilfboost, iwall2, 2
+Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff3, idamp, ilfboost, iwall3, 3
+Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff4, idamp, ilfboost, iwall4, 4
+Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff5, idamp, ilfboost, iwall5, 5
+Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff6, idamp, ilfboost, iwall6, 6
 
 
 	endop
@@ -8246,10 +7251,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -8279,7 +7284,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -8306,7 +7311,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -9186,10 +8191,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -9219,7 +8224,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -9246,7 +8251,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -10126,10 +9131,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -10159,7 +9164,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -10186,7 +9191,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -11066,10 +10071,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -11099,7 +10104,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -11126,7 +10131,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -12006,10 +11011,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -12039,7 +11044,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -12066,7 +11071,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -12946,10 +11951,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -12979,7 +11984,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -13006,7 +12011,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -13886,10 +12891,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -13919,7 +12924,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -13946,7 +12951,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -14826,10 +13831,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -14859,7 +13864,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -14886,7 +13891,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -15766,10 +14771,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -15799,7 +14804,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -15826,7 +14831,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -16706,10 +15711,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -16739,7 +15744,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -16766,7 +15771,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -17688,10 +16693,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -17721,7 +16726,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -17748,7 +16753,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -18670,10 +17675,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -18703,7 +17708,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -18730,7 +17735,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -19652,10 +18657,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -19685,7 +18690,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -19712,7 +18717,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -20634,10 +19639,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -20667,7 +19672,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -20694,7 +19699,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -21616,10 +20621,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -21649,7 +20654,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -21676,7 +20681,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -22598,10 +21603,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -22631,7 +21636,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -22658,7 +21663,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -23580,10 +22585,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -23613,7 +22618,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -23640,7 +22645,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -24562,10 +23567,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -24595,7 +23600,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -24622,7 +23627,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -25544,10 +24549,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -25577,7 +24582,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -25604,7 +24609,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -26526,10 +25531,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -26559,7 +25564,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 										; by delaying the response of the room according to its size
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -26586,7 +25591,7 @@ encoding:
 ; ******************************************************************************		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak	asig, kA					; read in UDO
+		VBAP_mix	asig, kA					; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -27124,10 +26129,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -27159,7 +26164,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -27188,7 +26193,7 @@ encoding:
 		
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak			asig, kA			; read in UDO
+		VBAP_mix			asig, kA			; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -27673,10 +26678,10 @@ asig		balance2	afilt, asig					; balance output of filtering
 diffref:
 if gimethod == 0 then
   if gidiffref != 0 then
-    Diffuse_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
   if gispecref != 0 then
-    Specular_Early_Reflections_zak asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, gimethod, giorder
+    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
   endif
 elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
@@ -27708,7 +26713,7 @@ arevsend	delay		arevsend, irevdel				; feeding a delayed signal to global reverb
 aglrevsend	=		arevsend * kDrev				; ratio between global and local reverb
 
 
-		zawm		aglrevsend, 70					; global reverb send gets written to Zak-channel 70
+  spatial_bus_mix gaRevSend, aglrevsend
 
  
 
@@ -27737,7 +26742,7 @@ encoding:
 
 
 		if		gimethod	=  	0	then		; use VBAP method of spatialisation
-		VBAP_zak			asig, kA			; read in UDO
+		VBAP_mix			asig, kA			; read in UDO
 
 		elseif		gimethod	=  	1 && giorder <= 3 then		; encode in FuMa set of equations, 2nd - 3rd order
 		spatial_ambix_enc_mix gaAmbi, asig, kA, kE, giorder, 1, 0
@@ -52734,15 +51739,16 @@ $EFFECTOUTPUT(4)								; macro for output of effect - see definition of macro i
 	instr 30000	;SPATIAL GLOBAL REVERB
 ; Template directions from Jan Jacob Hofmann's 22-point global reverb, in degrees.
 ; The wet field uses at most third order. The template has no VBAP reverb return.
+aSend = gaRevSend[0]
 if gimethod == 1 || gimethod == 2 then
   iAz[] fillarray 0, 45, 90, 135, 180, -135, -90, -45, 30, 90, 150, -150, -90, -30, 30, 90, 150, -150, -90, -30, 0, 0
   iEl[] fillarray 0, 0, 0, 0, 0, 0, 0, 0, 40, 40, 40, 40, 40, 40, -40, -40, -40, -40, -40, -40, 90, -90
   iFormat = (gimethod == 1 ? 1 : 0)
   iMatrix[][] spatial_ambix_matrix iAz, iEl, min(giorder, 3), iFormat
-  aSend zar 70
   aWet[] spatial_global_reverb aSend, girvbdecay, girandpchmod, gicutofffreq
   spatial_matrix_mix gaAmbi, aWet, iMatrix
 endif
+clear gaRevSend
 
 #undef	INPUTSOUNDINSTR								; undefine macro-definition input of sound-instruments, previously definded above
 #undef	OUTPUTSOUNDINSTR							; undefine macro-definition output of sound-instruments, previously definded above
@@ -52803,120 +51809,127 @@ endif
 
 iprinttime	=		p3 - 0.2					; time for the second print-out of kpeak
 
-; 1st ORDER AMBISONIC
-		if		gimethod != 0				then	; read in Ambisonic W-channel
-a_0		=		zar(0) + gaAmbi[0]						; ACN 0 (W) / FuMa ambisonics w-channel input
-		endif
+if gimethod == 0 then
+  a_1 = gaVbap[0]
+  a_2 = gaVbap[1]
+  a_3 = gaVbap[2]
+  a_4 = gaVbap[3]
+  a_5 = gaVbap[4]
+  a_6 = gaVbap[5]
+  a_7 = gaVbap[6]
+  a_8 = gaVbap[7]
+  a_9 = gaVbap[8]
+  a_10 = gaVbap[9]
+  a_11 = gaVbap[10]
+  a_12 = gaVbap[11]
+  a_13 = gaVbap[12]
+  a_14 = gaVbap[13]
+  a_15 = gaVbap[14]
+  a_16 = gaVbap[15]
+  a_17 = gaVbap[16]
+  a_18 = gaVbap[17]
+  ; Keep the original VBAP file width, with two silent trailing channels.
+  a_19 = 0
+  a_20 = 0
+else
+  ; 1st ORDER AMBISONIC
+  a_0 = gaAmbi[0]  ; ACN 0 (W) / FuMa ambisonics w-channel input
 
-		if		giorder	>= 1	|| gimethod == 0	then	; read in Ambisonic 1st order / VBAP-channels 1-3
-a_1		=		zar(1) + gaAmbi[1]						; zak chnl 1 / ACN 1 (Y) /  FuMa ambisonics x-channel input
-a_2		=		zar(2) + gaAmbi[2]						; zak chnl 2 / ACN 2 (Z) /  FuMa ambisonics y-channel input
-a_3		=		zar(3) + gaAmbi[3]						; zak chnl 3 / ACN 3 (X) /  FuMa ambisonics z-channel input
-		endif
+  if giorder >= 1 then
+    a_1 = gaAmbi[1]  ; ACN 1 (Y) /  FuMa ambisonics x-channel input
+    a_2 = gaAmbi[2]  ; ACN 2 (Z) /  FuMa ambisonics y-channel input
+    a_3 = gaAmbi[3]  ; ACN 3 (X) /  FuMa ambisonics z-channel input
+  endif
 
-; 2nd ORDER AMBISONIC
-		if		giorder	>= 2	|| gimethod == 0	then	; read in Ambisonic 2nd order / VBAP-channels 4-8
-a_4		=		zar(4) + gaAmbi[4]						; zak chnl 4 / ACN 4 (V) /  FuMa ambisonics r-channel input
-a_5		=		zar(5) + gaAmbi[5]						; zak chnl 5 / ACN 5 (T) /  FuMa ambisonics s-channel input
-a_6		=		zar(6) + gaAmbi[6]						; zak chnl 6 / ACN 6 (R) /  FuMa ambisonics t-channel input
-a_7		=		zar(7) + gaAmbi[7]						; zak chnl 7 / ACN 7 (S) /  FuMa ambisonics u-channel input
-a_8		=		zar(8) + gaAmbi[8]						; zak chnl 8 / ACN 8 (U) /  FuMa ambisonics v-channel input
-		endif
-		if		gimethod == 0	 &&  gilsnum <=	8	goto	clearing ;  vbap only: exit according to the number of vbap-speakers
+  ; 2nd ORDER AMBISONIC
+  if giorder >= 2 then
+    a_4 = gaAmbi[4]  ; ACN 4 (V) /  FuMa ambisonics r-channel input
+    a_5 = gaAmbi[5]  ; ACN 5 (T) /  FuMa ambisonics s-channel input
+    a_6 = gaAmbi[6]  ; ACN 6 (R) /  FuMa ambisonics t-channel input
+    a_7 = gaAmbi[7]  ; ACN 7 (S) /  FuMa ambisonics u-channel input
+    a_8 = gaAmbi[8]  ; ACN 8 (U) /  FuMa ambisonics v-channel input
+  endif
 
-; 3rd ORDER AMBISONIC
-		if		giorder	>= 3	|| gimethod == 0	then	; read in Ambisonic 3rd order / VBAP-channels 9-15
-a_9		=		zar(9) + gaAmbi[9]						; zak chnl 9 / ACN 9 (Q) /  FuMa ambisonics k-channel input
-a_10		=		zar(10) + gaAmbi[10]						; zak chnl 10 / ACN 10 (O) /  FuMa ambisonics l-channel input
-a_11		=		zar(11) + gaAmbi[11]						; zak chnl 11 / ACN 11 (M) /  FuMa ambisonics m-channel input
-a_12		=		zar(12) + gaAmbi[12]						; zak chnl 12 / ACN 12 (K) /  FuMa ambisonics n-channel input
-a_13		=		zar(13) + gaAmbi[13]						; zak chnl 13 / ACN 13 (L) /  FuMa ambisonics o-channel input
-a_14		=		zar(14) + gaAmbi[14]						; zak chnl 14 / ACN 14 (N) /  FuMa ambisonics p-channel input
-a_15		=		zar(15) + gaAmbi[15]						; zak chnl 15 / ACN 15 (P) /  FuMa ambisonics q-channel input
-		endif
-		if		gimethod == 0	 &&  gilsnum <=	15	goto	clearing ;  vbap only: exit according to the number of vbap-speakers
+  ; 3rd ORDER AMBISONIC
+  if giorder >= 3 then
+    a_9 = gaAmbi[9]  ; ACN 9 (Q) /  FuMa ambisonics k-channel input
+    a_10 = gaAmbi[10]  ; ACN 10 (O) /  FuMa ambisonics l-channel input
+    a_11 = gaAmbi[11]  ; ACN 11 (M) /  FuMa ambisonics m-channel input
+    a_12 = gaAmbi[12]  ; ACN 12 (K) /  FuMa ambisonics n-channel input
+    a_13 = gaAmbi[13]  ; ACN 13 (L) /  FuMa ambisonics o-channel input
+    a_14 = gaAmbi[14]  ; ACN 14 (N) /  FuMa ambisonics p-channel input
+    a_15 = gaAmbi[15]  ; ACN 15 (P) /  FuMa ambisonics q-channel input
+  endif
 
-; 4th ORDER AMBISONIC
-		if		giorder	>= 4	|| gimethod == 0	then	; read in Ambisonic 4th order / VBAP-channels 16-24
-a_16		=		zar(16) + gaAmbi[16]						; zak chnl 16 / ACN 16
-a_17		=		zar(17) + gaAmbi[17]						; zak chnl 17 / ACN 17
-a_18		=		zar(18) + gaAmbi[18]						; zak chnl 18 / ACN 18
-		if		gimethod == 0	 &&  gilsnum <=	18	goto	clearing ; adjust the position of this line according to the number of vbap-speakers
-a_19		=		zar(19) + gaAmbi[19]						; zak chnl 19 / ACN 19
-a_20		=		zar(20) + gaAmbi[20]						; zak chnl 20 / ACN 20
-a_21		=		zar(21) + gaAmbi[21]						; zak chnl 21 / ACN 21
-a_22		=		zar(22) + gaAmbi[22]						; zak chnl 22 / ACN 22
-a_23		=		zar(23) + gaAmbi[23]						; zak chnl 23 / ACN 23
-a_24		=		zar(24) + gaAmbi[24]						; zak chnl 24 / ACN 24
-		endif
-		if		gimethod == 0	 &&  gilsnum <=	24	goto	clearing ;  vbap only: exit according to the number of vbap-speakers
+  ; 4th ORDER AMBISONIC
+  if giorder >= 4 then
+    a_16 = gaAmbi[16]  ; ACN 16
+    a_17 = gaAmbi[17]  ; ACN 17
+    a_18 = gaAmbi[18]  ; ACN 18
+    a_19 = gaAmbi[19]  ; ACN 19
+    a_20 = gaAmbi[20]  ; ACN 20
+    a_21 = gaAmbi[21]  ; ACN 21
+    a_22 = gaAmbi[22]  ; ACN 22
+    a_23 = gaAmbi[23]  ; ACN 23
+    a_24 = gaAmbi[24]  ; ACN 24
+  endif
 
-; 5th ORDER AMBISONIC
-		if		giorder	>= 5	|| gimethod == 0	then	; read in Ambisonic 5th order
-a_25		=		zar(25) + gaAmbi[25]						; zak chnl 25 / ACN 25
-a_26		=		zar(26) + gaAmbi[26]						; zak chnl 26 / ACN 26
-a_27		=		zar(27) + gaAmbi[27]						; zak chnl 27 / ACN 27
-a_28		=		zar(28) + gaAmbi[28]						; zak chnl 28 / ACN 28
-a_29		=		zar(29) + gaAmbi[29]						; zak chnl 29 / ACN 29
-a_30		=		zar(30) + gaAmbi[30]						; zak chnl 30 / ACN 30
-a_31		=		zar(31) + gaAmbi[31]						; zak chnl 31 / ACN 31
-a_32		=		zar(32) + gaAmbi[32]						; zak chnl 32 / ACN 32
-a_33		=		zar(33) + gaAmbi[33]						; zak chnl 33 / ACN 33
-a_34		=		zar(34) + gaAmbi[34]						; zak chnl 34 / ACN 34
-a_35		=		zar(35) + gaAmbi[35]						; zak chnl 30 / ACN 35
-		if		gimethod == 0	 &&  gilsnum <=	35	goto	clearing ;  vbap only: exit according to the number of vbap-speakers
+  ; 5th ORDER AMBISONIC
+  if giorder >= 5 then
+    a_25 = gaAmbi[25]  ; ACN 25
+    a_26 = gaAmbi[26]  ; ACN 26
+    a_27 = gaAmbi[27]  ; ACN 27
+    a_28 = gaAmbi[28]  ; ACN 28
+    a_29 = gaAmbi[29]  ; ACN 29
+    a_30 = gaAmbi[30]  ; ACN 30
+    a_31 = gaAmbi[31]  ; ACN 31
+    a_32 = gaAmbi[32]  ; ACN 32
+    a_33 = gaAmbi[33]  ; ACN 33
+    a_34 = gaAmbi[34]  ; ACN 34
+    a_35 = gaAmbi[35]  ; ACN 35
 
-		endif
+  endif
 
-; 6th ORDER AMBISONIC
-		if		giorder	>= 6	|| gimethod == 0	then	; read in Ambisonic 6th order
-a_36		=		zar(36) + gaAmbi[36]						; zak chnl 36 / ACN 36
-a_37		=		zar(37) + gaAmbi[37]						; zak chnl 37 / ACN 37
-a_38		=		zar(38) + gaAmbi[38]						; zak chnl 38 / ACN 38
-a_39		=		zar(39) + gaAmbi[39]						; zak chnl 39 / ACN 39
-a_40		=		zar(40) + gaAmbi[40]						; zak chnl 40 / ACN 40
-a_41		=		zar(41) + gaAmbi[41]						; zak chnl 41 / ACN 41
-a_42		=		zar(42) + gaAmbi[42]						; zak chnl 42 / ACN 42
-a_43		=		zar(43) + gaAmbi[43]						; zak chnl 43 / ACN 43
-a_44		=		zar(44) + gaAmbi[44]						; zak chnl 44 / ACN 44
-a_45		=		zar(45) + gaAmbi[45]						; zak chnl 45 / ACN 45
-a_46		=		zar(46) + gaAmbi[46]						; zak chnl 46 / ACN 46
-a_47		=		zar(47) + gaAmbi[47]						; zak chnl 47 / ACN 47
-a_48		=		zar(48) + gaAmbi[48]						; zak chnl 48 / ACN 48
-		if		gimethod == 0	 &&  gilsnum <=	48	goto	clearing ;  vbap only: exit according to the number of vbap-speakers
+  ; 6th ORDER AMBISONIC
+  if giorder >= 6 then
+    a_36 = gaAmbi[36]  ; ACN 36
+    a_37 = gaAmbi[37]  ; ACN 37
+    a_38 = gaAmbi[38]  ; ACN 38
+    a_39 = gaAmbi[39]  ; ACN 39
+    a_40 = gaAmbi[40]  ; ACN 40
+    a_41 = gaAmbi[41]  ; ACN 41
+    a_42 = gaAmbi[42]  ; ACN 42
+    a_43 = gaAmbi[43]  ; ACN 43
+    a_44 = gaAmbi[44]  ; ACN 44
+    a_45 = gaAmbi[45]  ; ACN 45
+    a_46 = gaAmbi[46]  ; ACN 46
+    a_47 = gaAmbi[47]  ; ACN 47
+    a_48 = gaAmbi[48]  ; ACN 48
 
-		endif
+  endif
 
-; 7th ORDER AMBISONIC
-		if		giorder	= 7	|| gimethod == 0	then	; read in Ambisonic 7th order
-a_49		=		zar(49) + gaAmbi[49]						; zak chnl 49 / ACN 49
-a_50		=		zar(50) + gaAmbi[50]						; zak chnl 50 / ACN 50
-a_51		=		zar(51) + gaAmbi[51]						; zak chnl 51 / ACN 51
-a_52		=		zar(52) + gaAmbi[52]						; zak chnl 52 / ACN 52
-a_53		=		zar(53) + gaAmbi[53]						; zak chnl 53 / ACN 53
-a_54		=		zar(54) + gaAmbi[54]						; zak chnl 54 / ACN 54
-a_55		=		zar(55) + gaAmbi[55]						; zak chnl 55 / ACN 55
-a_56		=		zar(56) + gaAmbi[56]						; zak chnl 56 / ACN 56
-a_57		=		zar(57) + gaAmbi[57]						; zak chnl 57 / ACN 57
-a_58		=		zar(58) + gaAmbi[58]						; zak chnl 58 / ACN 58
-a_59		=		zar(59) + gaAmbi[59]						; zak chnl 59 / ACN 59
-a_60		=		zar(60) + gaAmbi[60]						; zak chnl 60 / ACN 60
-a_61		=		zar(61) + gaAmbi[61]						; zak chnl 61 / ACN 61
-a_62		=		zar(62) + gaAmbi[62]						; zak chnl 62 / ACN 62
-a_63		=		zar(63) + gaAmbi[63]						; zak chnl 63 / ACN 63
-		endif
+  ; 7th ORDER AMBISONIC
+		if		giorder	= 7	then	; read in Ambisonic 7th order
+    a_49 = gaAmbi[49]  ; ACN 49
+    a_50 = gaAmbi[50]  ; ACN 50
+    a_51 = gaAmbi[51]  ; ACN 51
+    a_52 = gaAmbi[52]  ; ACN 52
+    a_53 = gaAmbi[53]  ; ACN 53
+    a_54 = gaAmbi[54]  ; ACN 54
+    a_55 = gaAmbi[55]  ; ACN 55
+    a_56 = gaAmbi[56]  ; ACN 56
+    a_57 = gaAmbi[57]  ; ACN 57
+    a_58 = gaAmbi[58]  ; ACN 58
+    a_59 = gaAmbi[59]  ; ACN 59
+    a_60 = gaAmbi[60]  ; ACN 60
+    a_61 = gaAmbi[61]  ; ACN 61
+    a_62 = gaAmbi[62]  ; ACN 62
+    a_63 = gaAmbi[63]  ; ACN 63
+  endif
+endif
 
-;	********************************************************************************************************
-;	CLEARING OF ALL ZAK-CHANNELS
-;	********************************************************************************************************
-
-clearing:
-		clear gaAmbi
-		zacl		0, 70						; clear all a-rate channels
-		zkcl		0, 1						; clear all k-rate channels
-
-
-
+clear gaAmbi
+clear gaVbap
 
 ;	********************************************************************************************************
 ;	DC-BLOCK-FILTER UNIT

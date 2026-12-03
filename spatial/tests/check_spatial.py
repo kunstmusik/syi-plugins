@@ -322,20 +322,134 @@ def make_score_assets(directory):
             out.writeframes(pcm * 12 if name == "fox.wav" else pcm[:1024])
 
 
-def reflected_fixture(engine, source, native):
-    # Use the template's own multichannel output to check the hybrid bus before decoding.
-    settings = {"giorder": 7, "gimethod": 2, "gidiffref": 1, "gispecref": 1,
-                "gienc_dec": 2, "giformat": 39}  # encoded output, raw doubles
+def fixture_settings(source, settings):
     for control, value in settings.items():
-        source, count = re.subn(rf"(?m)^({control}[ \t]+(?:init|=)[ \t]+)\d+",
+        source, count = re.subn(rf"(?m)^({control}[ \t]+(?:init|=)[ \t]+)\d+(?:\.\d+)?",
                                 rf"\g<1>{value}", source)
         assert count == 1, control
-    source = source.replace("[10.0 + 6]", "1").replace("i101\t0.0\t10\t", "i101\t0.0\t0.5\t")
-    engine.run(source, ["-m0", "-n"], native=native)
-    encoded, = engine.directory.glob("*-7th_orderACN-Sn3D-encode.*")
+    return source
+
+
+def encoded_fixture(engine, source, suffix, native, threads=1):
+    engine.run(source, ["-m0", "-n", "-j", str(threads)], native=native)
+    encoded, = engine.directory.glob(f"*-{suffix}.*")
     audio = array("d", encoded.read_bytes())
     encoded.unlink()
     return audio
+
+
+def reflected_fixture(engine, source, native):
+    settings = {"giorder": 7, "gimethod": 2, "gidiffref": 1, "gispecref": 1,
+                "gienc_dec": 2, "giformat": 39}  # encoded output, raw doubles
+    source = fixture_settings(source, settings)
+    source = source.replace("[10.0 + 6]", "1").replace("i101\t0.0\t10\t", "i101\t0.0\t0.5\t")
+    return encoded_fixture(engine, source, "7th_orderACN-Sn3D-encode", native)
+
+
+def moving_fixture(source):
+    source = fixture_settings(source, {"gilocalrev": 0, "gidurprolong": 0})
+    source = source.replace("[10.0 + 6]", "0.8")
+    voice = instrument(source, 101)
+    moving, count = re.subn(r"(?m)^kA[ \t]*=[^\n]*\bkA_centre\b[^\n]*$",
+                            "kA line 13 + 230 * p2, idur, 373 + 230 * p2", voice)
+    assert count == 1
+    source = source.replace(voice, moving)
+    # Starts and durations are not on block boundaries. Voice sweeps hit all 18
+    # speakers and their offsets and amplitudes make overlaps observable.
+    fields = " 1" + " 0" * 18
+    notes = "\n".join(f"i101 {at(start)} {at(duration)} {amp}{fields}"
+                      for start, duration, amp in ((3, 11524, 0.9), (3847, 13443, 0.6)))
+    source, count = re.subn(r"(?m)^i101[^\n]*$", notes, source)
+    assert count == 1
+    return source.replace("<CsOptions>", "<CsOptions>\n--sample-accurate", 1)
+
+
+def bus_mix_parity(engine):
+    orchestra = """gaBus[] init 3
+instr 1
+  aSig = 0.125
+  spatial_bus_mix gaBus, aSig
+endin
+instr 2, 3
+  aSignal[] init 2
+  aFirst = p4
+  aSecond = p5
+  aSignal[0] = aFirst
+  aSignal[1] = aSecond
+  spatial_bus_mix gaBus, aSignal
+endin
+instr 4
+  aMarker = 0.0625
+  gaBus[2] = aMarker
+  out gaBus
+  clear gaBus
+endin"""
+    score = (f"i1 {at(3)} {at(16)}\ni2 {at(5)} {at(18)} 0.25 0.125\n"
+             f"i3 {at(12)} {at(5)} 0.0625 -0.25\ni4 0 {at(40)}")
+    source = csd(orchestra, score, 3, sample_accurate=True)
+    expected = []
+    for i in range(40):
+        mono = 3 <= i < 19
+        a = 5 <= i < 23
+        b = 12 <= i < 17
+        expected.extend((0.125 * mono + 0.25 * a + 0.0625 * b, 0.125 * a - 0.25 * b, 0.0625))
+    for threads in (1, 4):
+        compare(expected, engine.audio(source, threads=threads), 3, 1e-7,
+                f"partial mono and array bus writers, threads={threads}")
+    print("PASS overlapping partial mono and array writes with 1 and 4 threads", flush=True)
+
+
+def routing_parity(engine, baseline, port):
+    zak_ops = r"\b(?:zakinit|zar|zarg|zaw|zawm|zamod|zacl|zir|ziw|ziwm|zkr|zkw|zkwm|zkmod|zkcl)\b"
+    assert not re.search(zak_ops, re.sub(r";[^\n]*", "", port), re.I)
+    base_scene = moving_fixture(baseline)
+    native_scene = moving_fixture(port)
+    vbap = {"giorder": 0, "gimethod": 0, "gienc_dec": 2, "giformat": 39}
+    vbap_error = 0.0
+    direct = None
+    for diffuse, specular in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        settings = dict(vbap, gidiffref=diffuse, gispecref=specular)
+        old = fixture_settings(base_scene, settings)
+        new = fixture_settings(native_scene, settings)
+        ref = encoded_fixture(engine, old, "vbap", native=False)
+        assert len(ref) == 20 * (RATE * 4 // 5)
+        assert all(max(map(abs, ref[c::20])) > 0.01 for c in range(18))
+        assert not any(ref[18::20]) and not any(ref[19::20])
+        if direct is None:
+            direct = ref
+        else:
+            assert max(abs(a - b) for a, b in zip(ref, direct)) > 1e-3
+        for threads in (1, 4):
+            audio = encoded_fixture(engine, new, "vbap", native=True, threads=threads)
+            vbap_error = max(vbap_error, compare(ref, audio, 20, 2e-6,
+                             f"VBAP diffuse={diffuse}, specular={specular}, threads={threads}"))
+    print(f"PASS 18 VBAP speakers and two file padding channels with 1 and 4 threads, "
+          f"maximum absolute error {vbap_error:.3g}", flush=True)
+
+    # Expose the actual reverb input on a third render channel. The first two
+    # channels still travel through the existing wet projection and decoder.
+    reference = corrected_reverb_reference(base_scene)
+    variants = []
+    for source, send in ((reference, "arevsig"), (native_scene, "aSend")):
+        source = source.replace("nchnls=2", "nchnls=3")
+        send_line = r"arevsig[ \t]+zar[ \t]+70\b" if send == "arevsig" else r"aSend\s*=\s*gaRevSend\[0\]"
+        source, count = re.subn(rf"(?m)^([ \t]*{send_line}[^\n]*)$", rf"\1\n  outch 3, {send}", source)
+        assert count == 1
+        variants.append(source)
+    ref = engine.audio(variants[0], native=False)
+    assert len(ref) == 3 * (RATE * 4 // 5)
+    tail = 18_000  # both sources have ended by frame 17,290
+    assert max(map(abs, ref[2:3 * tail:3])) > 0.01
+    assert not any(ref[3 * tail + 2::3])
+    assert max(map(abs, ref[3 * tail::3])) > 1e-3
+    one, four = (engine.audio(variants[1], threads=threads) for threads in (1, 4))
+    send_error = max(compare(ref[2::3], audio[2::3], 1, 1e-7, f"mono reverb send, threads={threads}")
+                     for threads, audio in ((1, one), (4, four)))
+    compare(one, four, 3, 1e-7, "reverb send and stereo render across thread counts")
+    reverb_error = max(compare(ref, audio, 3, 2e-6, f"reverb return and tail, threads={threads}")
+                       for threads, audio in ((1, one), (4, four)))
+    print(f"PASS mono reverb send, return and tail with 1 and 4 threads, maximum absolute error "
+          f"{send_error:.3g} on the send and {reverb_error:.3g} on the stereo render", flush=True)
 
 
 def fixture_parity(engine):
@@ -359,6 +473,7 @@ def fixture_parity(engine):
     error = compare(ref, reflected_fixture(engine, port, native=True), 64, 2e-6, "reflected ACN scene")
     print(f"PASS 64-channel fixture with both reflection paths, maximum absolute error {error:.3g}",
           flush=True)
+    routing_parity(engine, baseline, port)
 
 
 def dense_score(mode, definition, duration):
@@ -403,8 +518,16 @@ def benchmark_full_score(engine):
     native = FIXTURES / "native.csd"
     fixed, port = corrected_reverb_reference(base.read_text()), native.read_text()
     # Keep the corrected geometry when swapping the UDO reverb into the native score.
-    reference = "\n".join((reverb_macro(fixed), udo(fixed, "Spatial_Global_Reverb_2_0"),
-                           instrument(fixed, 30000)))
+    reverb = instrument(fixed, 30000)
+    reverb, count = re.subn(r"(?m)^arevsig[ \t]+zar[ \t]+70[^\n]*$", "arevsig = gaRevSend[0]", reverb)
+    assert count == 1
+    # The temporary control preserves the original wet projection's ZAK
+    # writes. Only that return needs a bridge back to the native bus.
+    bridge = "\n".join(f"gaAmbi[{c}] = gaAmbi[{c}] + zar({c})" for c in range(16))
+    reverb, count = re.subn(r"(?m)^[ \t]*endin$", f"{bridge}\nzacl 0, 15\nclear gaRevSend\nendin", reverb)
+    assert count == 1
+    reference = "\n".join(("zakinit 16, 1", reverb_macro(fixed),
+                           udo(fixed, "Spatial_Global_Reverb_2_0"), reverb))
     control = port.replace(instrument(port, 30000), reference)
     compare(engine.audio(fixed, native=False), engine.audio(control), 2, 2e-6, "full-score timing control")
     time_renders(engine, {"corrected UDO": (fixed, False), "original baseline": (base, False),
@@ -450,6 +573,7 @@ def main():
         bus_boundaries(engine)
         validation(engine)
         local_audio(engine)
+        bus_mix_parity(engine)
         fixture_parity(engine)
         if args.benchmark:
             benchmark(engine, definitions[0])
