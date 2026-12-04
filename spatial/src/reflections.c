@@ -13,34 +13,53 @@ static cs_double tone_feed(cs_double half_omega)
     return 2 * s / (sqrt(1 + s*s) + s);
 }
 
-int32_t spatial_reflections_init(CSOUND *csound, SPATIAL_REFLECTIONS *p)
+static const char *reflection_name(const REFLECTION_ENGINE *p)
 {
-    const cs_double rate = GetLocalSr(&p->h);
-    const uint32_t block = GetLocalKsmps(&p->h);
-    const cs_double mode = *p->mode, format = *p->format, order = *p->order;
-    const cs_double bound = *p->max_distance, unit = *p->unit;
-    const cs_double walls[] = {*p->front, *p->side, *p->ceiling};
+    return p->taps ? "spatial_early_ref_taps" : "spatial_early_ref_mix";
+}
+
+static int32_t reflections_init(CSOUND *csound, OPDS *h, REFLECTION_ENGINE *p,
+                                const REFLECTION_INPUTS *in, ARRAYDAT *out, ARRAYDAT *directions,
+                                cs_double mode, cs_double format, cs_double order, cs_double bound)
+{
+    const cs_double rate = GetLocalSr(h);
+    const uint32_t block = GetLocalKsmps(h);
+    const cs_double unit = *in->unit;
+    const cs_double walls[] = {*in->front, *in->side, *in->ceiling};
+    p->taps = directions != NULL;
+    const char *name = reflection_name(p);
     if ((mode != -1 && mode != 0 && mode != 1 && mode != 2) ||
         (format != 0 && format != 1) || !(order >= 0 && order <= (format ? 3 : SPATIAL_MAX_ORDER)) ||
         order != floor(order))
-        return csound->InitError(csound, "spatial_early_ref_mix: invalid mode, format or integer order");
-    if (!(rate > 348 && rate < INT_MAX) || !(unit > 0 && isfinite(unit)) ||
-        !isfinite(*p->damp) || !(*p->high_damp >= 0 && *p->high_damp <= rate * 0.5) ||
-        !(*p->lf_boost >= 0 && isfinite(*p->lf_boost)) || !(bound >= 0 && isfinite(bound)))
-        return csound->InitError(csound, "spatial_early_ref_mix: invalid rate, scale, damping, boost or distance bound");
+        return csound->InitError(csound, "%s: invalid mode, format or integer order", name);
+    if (!(rate > 348 && (double)rate < INT_MAX) || !(unit > 0 && isfinite(unit)) ||
+        !isfinite(*in->damp) || !(*in->high_damp >= 0 && *in->high_damp <= rate * 0.5) ||
+        !(*in->lf_boost >= 0 && isfinite(*in->lf_boost)) || !(bound >= 0 && isfinite(bound)))
+        return csound->InitError(csound, "%s: invalid rate, scale, damping, boost or distance bound", name);
     for (int axis = 0; axis < 3; ++axis)
         if (!(walls[axis] > 0 && isfinite(walls[axis])))
-            return csound->InitError(csound, "spatial_early_ref_mix: wall distances must be finite and positive");
-    const int max_degree = mode == 0 && order > 3 ? 3 : (int)order;
-    p->channels = (max_degree + 1) * (max_degree + 1);
-    if (spatial_audio_channels(p->bus, block) < p->channels)
-        return csound->InitError(csound, "spatial_early_ref_mix: bus needs enough channels at the writer's ksmps");
-
+            return csound->InitError(csound, "%s: wall distances must be finite and positive", name);
     p->count = mode == 0 || mode == 1 ? ROOM_WALLS : MAX_REFLECTIONS;
+    const int max_degree = mode == 0 && order > 3 ? 3 : (int)order;
+    p->order = (int)order;
+    p->format = (int)format;
+    p->channels = p->taps ? p->count : (max_degree + 1) * (max_degree + 1);
+    if (p->taps) {
+        if (out->dimensions > 1 || directions->dimensions > 1 ||
+            (out->data && out->arrayMemberSize != (int32_t)(block * sizeof(cs_float))) ||
+            (directions->data && directions->arrayMemberSize != sizeof(cs_float)) ||
+            tabinit(csound, out, p->count, h->insdshead) != OK ||
+            tabinit(csound, directions, p->count, h->insdshead) != OK)
+            return csound->InitError(csound, "%s: expected local one-dimensional output arrays", name);
+    } else if (spatial_audio_channels(out, block) < p->channels) {
+        return csound->InitError(csound, "%s: bus needs enough channels at the writer's ksmps", name);
+    }
+
     p->full_length = (int)((cs_float)rate * (cs_float)0.001 * 200);
     p->samples_per_unit = unit * (rate / 345.0);
+    p->delay_scale = p->taps ? (cs_float)rate * (cs_float)0.001 : 1;
     if (!isfinite(p->samples_per_unit))
-        return csound->InitError(csound, "spatial_early_ref_mix: room scale too large");
+        return csound->InitError(csound, "%s: room scale too large", name);
     memset(p->paths, 0, sizeof(p->paths));
     size_t samples = (size_t)block * 2;
     for (int i = 0; i < p->count; ++i) {
@@ -54,17 +73,19 @@ int32_t spatial_reflections_init(CSOUND *csound, SPATIAL_REFLECTIONS *p)
             /* Keep the cubic neighbors in the retained history. */
             const cs_double furthest = path->specular ? 2 * wall + bound :
                                        wall + bound + hypot(wall, bound);
-            const cs_double needed = ceil(furthest * p->samples_per_unit) + 3;
+            /* Legacy VBAP clamps the source and specular coordinates near zero. */
+            const cs_double padding = p->taps ? 0.1 : 0;
+            const cs_double needed = ceil((furthest + padding) * p->samples_per_unit) + 3;
             if (needed < path->length) path->length = (int)needed;
         }
         if ((size_t)path->length > SIZE_MAX / sizeof(cs_float) - samples)
-            return csound->InitError(csound, "spatial_early_ref_mix: delay storage too large");
+            return csound->InitError(csound, "%s: delay storage too large", name);
         samples += (size_t)path->length;
     }
     const size_t bytes = samples * sizeof(cs_float);
     if (p->storage.size < bytes) csound->AuxAlloc(csound, bytes, &p->storage);
     if (!p->storage.auxp)
-        return csound->InitError(csound, "spatial_early_ref_mix: cannot allocate delay storage");
+        return csound->InitError(csound, "%s: cannot allocate delay storage", name);
     memset(p->storage.auxp, 0, bytes);
     cs_float *history = (cs_float *)p->storage.auxp + (size_t)block * 2;
     for (int i = 0; i < p->count; ++i) {
@@ -72,7 +93,7 @@ int32_t spatial_reflections_init(CSOUND *csound, SPATIAL_REFLECTIONS *p)
         history += p->paths[i].length;
     }
 
-    p->common_feed = tone_feed(pi * *p->high_damp / rate);
+    p->common_feed = tone_feed(pi * *in->high_damp / rate);
     p->energy_feed = tone_feed(pi * 10 / rate);
     p->delay_pole = pow(0.5, block / (rate * 0.1));
     p->shelf_k = tan(pi * 174 / rate);
@@ -86,43 +107,96 @@ int32_t spatial_reflections_init(CSOUND *csound, SPATIAL_REFLECTIONS *p)
     return OK;
 }
 
-static int update_geometry(SPATIAL_REFLECTIONS *p, cs_double azimuth, cs_double elevation,
-                           cs_double distance)
+int32_t spatial_reflections_init(CSOUND *csound, SPATIAL_REFLECTIONS *p)
 {
-    cs_double az = fmod(azimuth, 360.0) * (pi / 180);
-    const cs_double el = elevation * (pi / 180), horizontal = distance * cos(el);
+    return reflections_init(csound, &p->h, &p->engine, &p->input, p->bus, NULL,
+                            *p->mode, *p->format, *p->order, *p->max_distance);
+}
+
+int32_t spatial_reflection_taps_init(CSOUND *csound, SPATIAL_REFLECTION_TAPS *p)
+{
+    return reflections_init(csound, &p->h, &p->engine, &p->input, p->taps, p->azimuths,
+                            *p->mode, 0, 0, *p->max_distance);
+}
+
+static cs_double legacy_nonzero(cs_double coordinate)
+{
+    const cs_double threshold = (cs_float)0.01;
+    return coordinate > -threshold && coordinate < threshold ? threshold : coordinate;
+}
+
+static int update_geometry(REFLECTION_ENGINE *p, const REFLECTION_INPUTS *in,
+                           cs_double azimuth, cs_double elevation, cs_double distance)
+{
+    const cs_double radians = p->taps ? 0.01745329252 : pi / 180;
+    cs_double az = (p->taps ? azimuth : fmod(azimuth, 360.0)) * radians;
+    const cs_double el = elevation * radians;
     if (az < 0) az += 2 * pi;
-    const cs_double source[] = {horizontal * cos(az), horizontal * sin(az), distance * sin(el)};
+    if (p->taps && az > 2 * pi) az -= 2 * pi;
+    const double cos_el = cos(el), cos_az = cos(az), sin_az = sin(az);
+    const cs_double horizontal = distance * cos_el;
+    const cs_double source[] = {
+        p->taps ? legacy_nonzero(distance * (cs_float)cos_az * (cs_float)cos_el) : horizontal * cos_az,
+        p->taps ? distance * (cs_float)sin_az * (cs_float)cos_el : horizontal * sin_az,
+        p->taps ? distance * (cs_float)sin(el) : distance * sin(el)
+    };
     for (int i = 0; i < p->count; ++i) {
         REFLECTION *path = &p->paths[i];
         const cs_double wall = fabs(path->wall), normal = fabs(path->wall - source[path->axis]);
-        const cs_double factor = path->specular ? wall / (wall + normal) : 1;
-        cs_double point[] = {source[0] * factor, source[1] * factor, source[2] * factor};
-        point[path->axis] = path->wall;
+        const cs_double length = wall + normal;
+        cs_double point[3];
+        if (p->taps && path->specular) {
+            for (int axis = 0; axis < 3; ++axis)
+                point[axis] = legacy_nonzero(axis == path->axis ? path->wall :
+                                             (source[axis] / length) * wall);
+        } else {
+            const cs_double factor = path->specular ? wall / length : 1;
+            for (int axis = 0; axis < 3; ++axis)
+                point[axis] = axis == path->axis ? path->wall : source[axis] * factor;
+        }
         const cs_double horizontal_hit = hypot(point[0], point[1]);
         const cs_double hit_distance = hypot(horizontal_hit, point[2]);
         const cs_double run = path->specular ?
             hypot(hypot(source[0] - point[0], source[1] - point[1]), source[2] - point[2]) : normal;
         const cs_double total = hit_distance + run;
-        const cs_double delay = total * p->samples_per_unit;
-        if (!(isfinite((cs_float)delay) && total > 0)) return NOTOK;
+        const cs_double delay = p->taps ? (total * *in->unit) / (cs_float)0.345 : total * p->samples_per_unit;
+        if (!(isfinite((cs_float)(delay * p->delay_scale)) && total > 0)) return NOTOK;
         path->delay_target = delay;
         if (!p->initialized) path->delay_state = path->previous_delay = (cs_float)delay;
 
-        cs_double hit_az = atan2(point[1], point[0]);
-        const cs_double hit_el = atan2(point[2], horizontal_hit);
-        if (hit_az <= 0) hit_az += 2 * pi;
-        const cs_double spread = fabs(az - hit_az) + fabs(el - hit_el);
-        const cs_double gain = (*p->damp / total) * (spread < pi * 0.5 ? sin(spread) : 1);
-        const cs_double order = !path->specular && *p->order > 3 ? 3 : *p->order;
-        path->channels = spatial_direction_gains(path->gains, hit_az * (180 / pi),
-                                                 hit_el * (180 / pi), order, (int)*p->format);
-        for (int c = 0; c < path->channels; ++c) path->gains[c] *= gain;
+        cs_double hit_az, hit_el, spread, gain;
+        if (p->taps) {
+            /* Match the legacy VBAP azimuth, including its approximate quadrant constants. */
+            const cs_double half_turn = (cs_float)3.1415, turn = (cs_float)6.2831;
+            const cs_double x = point[0] / hit_distance, y = point[1] / hit_distance;
+            const cs_double z = point[2] / hit_distance;
+            const cs_double az_input = y / (cs_double)sqrt(x*x + y*y);
+            hit_az = asin(fmax(-1, fmin(1, az_input)));
+            if (x < 0) hit_az = half_turn - hit_az;
+            else if (y <= 0) hit_az += turn;
+            hit_el = copysign(acos(sqrt(fmax(0, 1 - z*z))), z);
+            cs_double az_spread = fabs(az - hit_az);
+            if (az_spread > turn) az_spread -= turn;
+            spread = az_spread + fabs(el - hit_el);
+            gain = (*in->damp / total) * (spread < (cs_float)1.5707 ? sin(spread) : 1);
+            path->tap_azimuth = hit_az * (cs_float)57.295779513;
+            path->tap_gain = gain;
+        } else {
+            hit_az = atan2(point[1], point[0]);
+            hit_el = atan2(point[2], horizontal_hit);
+            if (hit_az <= 0) hit_az += 2 * pi;
+            spread = fabs(az - hit_az) + fabs(el - hit_el);
+            gain = (*in->damp / total) * (spread < pi * 0.5 ? sin(spread) : 1);
+            const int order = !path->specular && p->order > 3 ? 3 : p->order;
+            path->channels = spatial_direction_gains(path->gains, hit_az * (180 / pi),
+                                                     hit_el * (180 / pi), order, p->format);
+            for (int c = 0; c < path->channels; ++c) path->gains[c] *= gain;
+        }
 
         path->tone_feed = tone_feed(pi * sqrt(1 / total));
         cs_double shelf = 1 / sqrt(fmax(run, 0.05));
         if (!path->specular) shelf += distance;
-        shelf *= *p->lf_boost;
+        shelf *= *in->lf_boost;
         const cs_double shift = sqrt(2 * shelf) * p->shelf_k;
         const cs_double shelf_k2 = shelf * p->shelf_k * p->shelf_k;
         if (!(isfinite(gain) && isfinite(path->tone_feed) && isfinite(shift) && isfinite(shelf_k2)))
@@ -158,20 +232,39 @@ static cs_float read_delay(REFLECTION *path, cs_double delay, int full_length)
                       (3 * edge - f) * h[center] + (half - 3 * edge) * h[next] + edge * h[after]));
 }
 
-int32_t spatial_reflections_perf(CSOUND *csound, SPATIAL_REFLECTIONS *p)
+static int32_t reflections_perf(CSOUND *csound, OPDS *h, REFLECTION_ENGINE *p,
+                                const REFLECTION_INPUTS *in, ARRAYDAT *out, ARRAYDAT *directions,
+                                cs_double bound)
 {
-    const uint32_t block = GetLocalKsmps(&p->h), first = GetKsmpsOffset(&p->h);
-    const uint32_t end = block - GetEarlySmps(&p->h);
-    if (spatial_audio_channels(p->bus, block) < p->channels)
-        return csound->PerfError(csound, &p->h, "spatial_early_ref_mix: bus shape or block size changed");
-    if (first >= end || *p->damp == 0) return OK;
-    const cs_double az = *p->azimuth, el = *p->elevation, dist = *p->distance;
+    const uint32_t block = GetLocalKsmps(h), first = GetKsmpsOffset(h);
+    const uint32_t end = block - GetEarlySmps(h);
+    const int audio_channels = spatial_audio_channels(out, block);
+    if (p->taps) {
+        if (audio_channels != p->count || directions->dimensions != 1 || !directions->data ||
+            !directions->sizes || directions->sizes[0] != p->count ||
+            directions->arrayMemberSize != sizeof(cs_float))
+            return csound->PerfError(csound, h, "spatial_early_ref_taps: output shape or block size changed");
+    } else if (audio_channels < p->channels) {
+        return csound->PerfError(csound, h, "spatial_early_ref_mix: bus shape or block size changed");
+    }
+    if (first >= end) {
+        if (p->taps) memset(out->data, 0, (size_t)p->count * block * sizeof(cs_float));
+        return OK;
+    }
+    if (!p->taps && *in->damp == 0) return OK;
+    const cs_double az = *in->azimuth, el = *in->elevation, dist = *in->distance;
     if (!(isfinite(az) && isfinite(el) && dist >= 0 && isfinite(dist)) ||
-        (*p->max_distance > 0 && dist > *p->max_distance))
-        return csound->PerfError(csound, &p->h, "spatial_early_ref_mix: source position outside configured range");
+        (bound > 0 && dist > bound))
+        return csound->PerfError(csound, h, "%s: source position outside configured range", reflection_name(p));
     if ((!p->initialized || az != p->last_azimuth || el != p->last_elevation || dist != p->last_distance) &&
-        update_geometry(p, az, el, dist) != OK)
-        return csound->PerfError(csound, &p->h, "spatial_early_ref_mix: reflection geometry exceeds numeric range");
+        update_geometry(p, in, az, el, dist) != OK)
+        return csound->PerfError(csound, h, "%s: reflection geometry exceeds numeric range", reflection_name(p));
+
+    if (p->taps && *in->damp == 0) {
+        memset(out->data, 0, (size_t)p->count * block * sizeof(cs_float));
+        for (int i = 0; i < p->count; ++i) directions->data[i] = (cs_float)p->paths[i].tap_azimuth;
+        return OK;
+    }
 
     cs_float *common = p->storage.auxp, *wall = common + block;
     const cs_double energy_pole = 1 - p->energy_feed;
@@ -179,7 +272,7 @@ int32_t spatial_reflections_perf(CSOUND *csound, SPATIAL_REFLECTIONS *p)
     const cs_double minimum = sizeof(cs_double) == sizeof(float) ? FLT_MIN : DBL_MIN;
     cs_double common_state = p->common_state, reference = p->reference_energy;
     for (uint32_t n = first; n < end; ++n) {
-        const cs_double sample = isfinite(p->input[n]) ? p->input[n] : 0;
+        const cs_double sample = isfinite(in->input[n]) ? in->input[n] : 0;
         common_state = p->common_feed * sample + common_pole * common_state;
         common[n] = (cs_float)common_state;
         reference = p->energy_feed * common[n] * common[n] + energy_pole * reference;
@@ -222,15 +315,33 @@ int32_t spatial_reflections_perf(CSOUND *csound, SPATIAL_REFLECTIONS *p)
             path->history[path->write] = (cs_float)(wall[n] * scale);
             scale += scale_step;
             delay += delay_step;
-            wall[n] = read_delay(path, delay, p->full_length);
+            wall[n] = read_delay(path, delay * p->delay_scale, p->full_length);
             if (++path->write == path->length) path->write = 0;
         }
-        for (int c = 0; c < path->channels; ++c) {
-            const cs_double gain = path->gains[c];
-            if (gain == 0) continue;
-            cs_float *dest = p->bus->data + (size_t)c * block;
-            for (uint32_t n = first; n < end; ++n) dest[n] += (cs_float)(wall[n] * gain);
+        if (p->taps) {
+            cs_float *dest = out->data + (size_t)i * block;
+            if (first) memset(dest, 0, first * sizeof(*dest));
+            if (end < block) memset(dest + end, 0, (block - end) * sizeof(*dest));
+            directions->data[i] = (cs_float)path->tap_azimuth;
+            for (uint32_t n = first; n < end; ++n) dest[n] = (cs_float)(wall[n] * path->tap_gain);
+        } else {
+            for (int c = 0; c < path->channels; ++c) {
+                const cs_double gain = path->gains[c];
+                if (gain == 0) continue;
+                cs_float *dest = out->data + (size_t)c * block;
+                for (uint32_t n = first; n < end; ++n) dest[n] += (cs_float)(wall[n] * gain);
+            }
         }
     }
     return OK;
+}
+
+int32_t spatial_reflections_perf(CSOUND *csound, SPATIAL_REFLECTIONS *p)
+{
+    return reflections_perf(csound, &p->h, &p->engine, &p->input, p->bus, NULL, *p->max_distance);
+}
+
+int32_t spatial_reflection_taps_perf(CSOUND *csound, SPATIAL_REFLECTION_TAPS *p)
+{
+    return reflections_perf(csound, &p->h, &p->engine, &p->input, p->taps, p->azimuths, *p->max_distance);
 }

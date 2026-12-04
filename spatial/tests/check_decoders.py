@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 
 from check_spatial import Csound, FIXTURES, at, compare, csd, fixture_settings, udo
@@ -105,6 +106,41 @@ def decoder_parity(engine, reference, native):
           flush=True)
 
 
+def uhj_parity(engine, reference, native):
+    old = udo(reference, "UHJ_Decode")
+    new = re.search(r"(?ms)^[ \t]*opcode UHJ_Decode\(.*?^[ \t]*endop\b", native)
+    assert new, "missing UHJ_Decode fixture UDO"
+    version = subprocess.check_output([engine.executable, "--version"], stderr=subprocess.STDOUT,
+                                      text=True, env=engine.env)
+    tolerance = 1e-12 if "double samples" in version else TOLERANCE
+    orchestra = f"""instr 1
+{basis_input()}
+if p4 < 0 then
+    aHigh oscili 0.1, 0.47 * sr
+    ax += aHigh
+endif
+aLeft, aRight UHJ_Decode aw, ax, ay
+outc aLeft, aRight
+endin"""
+    peak = 0.0
+    for rate, block in ((32000, 1), (44100, 10), (48000, 10), (96000, 64)):
+        # Solo W, X and Y, then mix them. Except at ksmps=1 every note has
+        # partial first and last blocks, and extends past the Hilbert latency.
+        notes = "\n".join(f"i1 [{4096 * note + 3}/{rate}] [3078/{rate}] {component}"
+                          for note, component in enumerate((0, 1, 2, -1)))
+        renders = [csd(f"{definition}\n{orchestra}", notes, 2, block,
+                       sample_accurate=True, rate=rate) for definition in (old, new[0])]
+        expected, actual = (engine.audio(source, native=False) for source in renders)
+        first_y = (2 * 4096 + 3) * 2
+        y_onset = first_y + 2 * 1024
+        assert max(map(abs, actual[first_y:y_onset])) < tolerance, rate
+        y_sample = 0.25 * 0.3277
+        compare((y_sample, -y_sample), actual[y_onset:y_onset + 2], 2, tolerance,
+                f"UHJ 1024-sample in-phase latency at {rate} Hz")
+        peak = max(peak, compare(expected, actual, 2, tolerance, f"UHJ {rate} Hz, ksmps={block}"))
+    print(f"PASS UHJ stereo parity and 1024-sample in-phase latency, peak error {peak:.3g}", flush=True)
+
+
 def fixture_score(source, settings, output_channels, native):
     source = fixture_settings(source, settings)
     source = source.replace("nchnls=2", f"nchnls={output_channels}", 1)
@@ -159,6 +195,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="spatial-decoders-") as temp:
         engine = Csound(args.csound, args.plugin.resolve(), Path(temp))
         decoder_parity(engine, baseline, native)
+        uhj_parity(engine, baseline, native)
         fixture_parity(engine, baseline, native)
 
 

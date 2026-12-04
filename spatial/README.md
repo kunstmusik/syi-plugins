@@ -126,6 +126,7 @@ share the bus. Clear the bus after its last reader.
 
 ```csound
 spatial_early_ref_mix aBus[], aSig, kAzimuth, kElevation, kDistance, iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit, iOrder [, iMode, iFormat, iMaxDist]
+aTaps[], kAzimuths[] spatial_early_ref_taps aSig, kAzimuth, kElevation, kDistance, iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit [, iMode, iMaxDist]
 ```
 
 The listener sits at the center of a rectangular room. The three wall
@@ -148,9 +149,25 @@ distance-dependent low shelf.
   smaller wall histories. Moving beyond that bound raises a performance
   error. The default zero accepts any source radius and uses the reference's
   200 ms delay rings and long-delay wrap.
-- Wall directions use `atan2` with full-precision angles. On and near the
-  axes, the native path can differ from the UDOs because the UDOs displaced
-  coordinates by 0.01 and used rounded angle constants.
+- `spatial_early_ref_mix` uses full-precision wall directions. On and near
+  the axes, output can differ from the Ambisonic UDOs because those UDOs
+  displaced coordinates by 0.01 and used rounded angle constants.
+- `spatial_early_ref_taps` supplies the wet mono taps and matching
+  azimuths in degrees for 2D speaker panning. Each family is ordered
+  +X, −X, +Y, −Y, +Z, −Z. Mode 2 emits all six diffuse taps followed by
+  all six specular taps. It preserves the VBAP UDOs' angle constants and
+  coordinate clamps. The fixture pans each tap with its own stateful
+  Csound `vbap` instance.
+
+With both reflection paths active, 50 moving VBAP voices used 1.403 CPU
+seconds with the native taps and 7.505 seconds with the scalar reflection
+UDOs. Median peak RSS was 92.0 MiB and 95.6 MiB respectively. Both use the
+same array panner and bus. The one-second benchmark uses 48 kHz, `ksmps=10`,
+one performance thread, and the median of three renders on macOS arm64.
+
+```sh
+python3 -B spatial/tests/check_reflections.py build/spatial/spatial.dylib --benchmark-vbap
+```
 
 ## Cartesian coordinates
 
@@ -462,6 +479,12 @@ The decoder suite excites each input separately and checks every output
 against the original UDO. It also exercises the live fixture routes with
 moving audio and checks the CO/SH blend at both endpoints and during a sweep.
 
+The UHJ decoder uses one Hilbert transform and two aligned delays. The
+stock stereo score matched the original UDO within `1.11e-16` at one and
+four threads. In the stock 16-second score the decoder change reduced
+median CPU from 1.475 to 1.359 seconds at one thread, and from 2.798 to
+2.487 seconds at four threads.
+
 ### Phase 4 output parity and benchmark
 
 The fixture's `AmbixToFuMa` UDO reuses `spatial_matrix_mix` before decoding.
@@ -491,6 +514,76 @@ interleaved renders on arm64 macOS with Csound 7.0 double samples.
 | ---: | ---: | ---: | ---: | ---: |
 | 1 | 1.501 s | 1.480 s | 1.568 s | 1.533 s |
 | 4 | 2.896 s | 2.825 s | 1.447 s | 1.419 s |
+
+### Dense testing example
+
+[dense.csd](research/fixtures/dense.csd) is a standalone stereo score with
+350 scheduled grain notes and 50 overlapping voices at steady state. It
+uses synthesized sources, moving Cartesian trajectories, both kinds of
+early reflection, per-grain local reverb, and the global wet return.
+
+```sh
+csound --opcode-lib=build/spatial/spatial.dylib -j1 -o dense.wav spatial/research/fixtures/dense.csd
+csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_CONTROL=2 spatial/research/fixtures/dense.csd
+```
+
+Use `-n` for timing runs. Set `--omacro:DENSE_CONTROL=0` for direct
+control, `1` for named-channel reads and writes, or `2` for named channels
+fed by a scheduled helper per grain. The three modes produce the same
+audio. Use `--omacro:DENSE_LOCAL_REVERB=0` to disable the local reverb and
+`--omacro:DENSE_DOPPLER=0` or `2` for bypass or 1024-point Doppler. The
+default is linear Doppler. `--smacro:DENSE_WAVES=N` sets the number of
+25-note waves and a render length of `1 + 0.25 * N` seconds.
+
+These are medians of three no-output renders of the default score on
+macOS arm64 with Csound 7 double samples.
+
+| Control path | 1-thread CPU / wall | 1-thread peak RSS | 4-thread CPU / wall | 4-thread peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 3.000 / 3.028 s | 56.8 MiB | 13.371 / 3.393 s | 57.0 MiB |
+| Named channels | 3.194 / 3.223 s | 58.0 MiB | 14.472 / 3.704 s | 58.0 MiB |
+| Scheduled helper | 3.222 / 3.254 s | 59.0 MiB | 19.586 / 4.984 s | 59.5 MiB |
+
+With direct control at one thread, disabling local reverb reduced CPU to
+2.719 seconds and peak RSS to 45.6 MiB. Each named-channel grain creates
+nine channels. With at least two waves, `DENSE_WAVES` changes the number of
+grain instances while keeping the same peak overlap.
+In one 56-wave run per mode, the direct score used 56.8 MiB peak RSS and
+the scheduled-helper score used 63.1 MiB. This longer score schedules
+1,400 grains at the same 50-voice peak overlap.
+
+### Dense before-and-after comparison
+
+[dense_baseline.csd](research/fixtures/dense_baseline.csd) runs the same
+score with Csound's scalar opcodes, the legacy reflection and global reverb
+UDOs, and ZAK routing. It can run with Csound 7 alone. Both scores use
+third-order ACN/SN3D projected to stereo, the same 22 wet directions, and
+the same per-grain local reverb. The baseline uses the corrected reflection
+geometry, independent wet projection gains, and the same active-frame
+gain ramp on direct sound so its output can be compared sample by sample.
+
+```sh
+csound -j1 -o dense-baseline.wav spatial/research/fixtures/dense_baseline.csd
+python3 -B spatial/tests/check_dense.py build/spatial/spatial.dylib --benchmark
+```
+
+The comparison renders both scores at one and four threads before timing.
+It uses the default 350 grains, direct control, linear Doppler, and both
+reflection families. Timing runs disable sound-file output. This measures
+the combined changes exercised by the dense ACN score.
+
+Both fixtures rendered 216,000 stereo frames. Each produced identical
+samples at one and four threads. The peak difference between the fixtures
+was `4.00e-12` on the left and `3.34e-12` on the right.
+
+These are medians of three interleaved runs per fixture on macOS arm64
+with Csound 7 double samples at 48 kHz and `ksmps=10`. CPU time is the
+process total across its threads.
+
+| Threads | Legacy CPU | Native CPU | Legacy wall | Native wall | Wall speedup | Peak RSS, legacy → native |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 35.678 s | 2.956 s | 35.870 s | 2.985 s | 12.02× | 128.5 → 56.8 MiB |
+| 4 | 154.253 s | 13.459 s | 39.003 s | 3.465 s | 11.26× | 128.7 → 56.9 MiB |
 
 ### Reverb projection and score assets
 

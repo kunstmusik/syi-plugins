@@ -19,3 +19,7 @@ using `blue-cli`.
 - [fixtures/native.csd](fixtures/native.csd): Progressive native-opcode port
   derived from `baseline.csd` that replaces user-code UDOs/macros with native
   opcodes loaded via `--opcode-lib`.
+- [fixtures/dense.csd](fixtures/dense.csd): Standalone synthetic grain score
+  for comparing direct control, named channels, and scheduled grain helpers.
+- [fixtures/dense_baseline.csd](fixtures/dense_baseline.csd): Matched
+  standalone legacy Csound score for timing the combined native changes.

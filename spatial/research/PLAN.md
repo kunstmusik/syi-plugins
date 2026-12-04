@@ -81,6 +81,7 @@ spatial/
     check_output.py                  # Array filter and peak parity
     check_phase4.py                  # Conversion, output routes and full-score timing
     profile_doppler.py               # Reference pitch probes and full-score benchmark
+    check_dense.py                   # Dense legacy/native render parity and timing
   research/
     README.md                        # Research index
     ANALYSIS.md                      # Signal flow, 26-UDO inventory, ranked candidates, 1.2.0 audit
@@ -88,6 +89,8 @@ spatial/
     fixtures/
       baseline.csd                   # Unmodified blue-cli output from 1.2.0 template
       native.csd                     # Native direct encoding, global reverb and wet projection
+      dense.csd                      # Self-contained stress score for dense grain processing
+      dense_baseline.csd             # Matched scalar/ZAK stress score
 ```
 
 ### Module entry point
@@ -313,9 +316,8 @@ maximum sample difference from the corrected UDO stereo render was `3.65e-8`.
 `spatial_early_ref_mix` replaces the Ambisonic calls to
 `Diffuse_Early_Reflections_zak` and `Specular_Early_Reflections_zak` in
 all 22 spatializers. It computes either six-path family or both together
-and accumulates into `gaAmbi[]`. The existing VBAP branches still call the
-reference UDOs. Diffuse paths preserve the third-order cap. Specular paths
-use the configured order.
+and accumulates into `gaAmbi[]`. Diffuse paths preserve the third-order cap.
+Specular paths use the configured order.
 
 The common high-frequency loss is shared. Each path applies its
 distance-dependent lowpass, low shelf and level matching before writing to
@@ -384,6 +386,18 @@ matrix with the legacy gains at the decode boundary. Array DC blocking
 and peak detection retain the selected channel counts, per-channel
 filter state, and encoded and decoded meter behavior.
 [Phase 4 parity and timing](../README.md#phase-4-output-parity-and-benchmark)
+
+### Follow-up — UHJ, VBAP reflections, and dense testing
+
+The UHJ decoder computes one Hilbert quadrature from the weighted input
+and uses delays for the two in-phase terms. The new-style UDO keeps the
+original 1,024-sample delay. The VBAP routes use native wall taps and
+legacy-compatible azimuths with Csound's per-tap panning.
+
+The [dense CSD](fixtures/dense.csd) exercises overlapping, moving grains
+with local reverb and selectable named-channel and scheduling work.
+Keep these synthetic attribution measurements alongside profiles of a
+real Blue project when evaluating larger orchestration changes.
 
 ### Out of Scope for `spatial` C Library (Tracked for Future Template Refactor)
 - **Per-grain `chnget`/`chnset` & `schedule` orchestration**: Each grain creates

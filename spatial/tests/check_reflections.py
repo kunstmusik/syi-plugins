@@ -183,8 +183,82 @@ endin"""
     print("PASS sample-accurate notes, multithreaded bus writers and spare channels", flush=True)
 
 
-def timed_render(engine, source, native):
-    flags = ["-m128", "-j1", "-n"]
+def vbap_definition():
+    native = (FIXTURES / "native.csd").read_text()
+    definitions = []
+    for name in ("VBAP_mix", "VbapReflections"):
+        match = re.search(rf"(?ms)^opcode {name}\(.*?^[ \t]*endop\b", native)
+        assert match, name
+        definitions.append(match[0])
+    return "\n".join(definitions)
+
+
+def vbap_score(controls, definition, notes, native, mode=2, *, array_reference=False):
+    layout = "vbaplsinit 2, 18, " + ", ".join(str(az) for az in range(0, 360, 20))
+    if native or array_reference:
+        bus = f"giunit init {UNIT}\ngaVbap[] init 18"
+        speakers = ", ".join(f"gaVbap[{ch}]" for ch in range(18))
+        consume = f"aPad = 0\n  outc {speakers}, aPad, aPad\n  clear gaVbap"
+    else:
+        bus = f"giunit init {UNIT}\nzakinit 20, 1"
+        consume = "outc " + ", ".join(f"zar({ch})" for ch in range(1, 21)) + "\n  zacl 1, 20"
+    if native:
+        encode = f"VbapReflections(aSig, kAz, kEl, kDist, {ROOM}, {UNIT}, {mode})"
+    else:
+        paths = PATHS if mode == 2 else PATHS[mode:mode + 1]
+        encode = "\n  ".join(f"{path} aSig, kAz, kEl, kDist, {ROOM}, 0, 0" for path in paths)
+    return csd(f"""{bus}
+{layout}
+{definition}
+instr 1
+  {controls}
+  {encode}
+endin
+instr 2
+  {consume}
+endin""", notes, 20, sample_accurate=True)
+
+
+def vbap_tests(engine, legacy, native):
+    controls = """aSig mpulse .5, 0
+  kAz init p4
+  kEl init p5
+  kDist init p6"""
+    positions = ((0, 0, 0.65), (90, 0, 0.7), (0, 90, 0.8), (180, -90, .8),
+                 (359.99, -18, 1.2), (0, 0, 0))
+    span = RATE // 8
+    anchors = [f"i1 {at(i * span + 3)} {at(span - 7)} {az} {el} {dist}"
+               for i, (az, el, dist) in enumerate(positions)]
+    anchors.append(f"i2 0 {at(span * len(positions))}")
+    moving = motion().replace("linseg 28, p3 * 0.35, 86, p3 * 0.3, 114, p3 * 0.35, 152",
+                              "line 340 + p4, p3, 730 + p4")
+    notes = "i1 [3/48000] .6 0\ni1 [2443/48000] .48 103\ni2 0 .65"
+    bounded, count = re.subn(r"(?m)(spatial_early_ref_taps [^\n]* iMode)$", r"\1, 1.3", native)
+    assert count == 1
+    error = 0
+    for label, scene, score in (("static impulses", controls, "\n".join(anchors)),
+                                ("overlapping moving sources", moving, notes)):
+        for mode in (0, 1, 2):
+            ref = engine.audio(vbap_score(scene, legacy, score, False, mode), native=False)
+            assert max(map(abs, ref)) > .001, (label, mode)
+            assert not any(ref[18::20]) and not any(ref[19::20])
+            if label == "static impulses":
+                assert all(max(map(abs, ref[i:i + span * 20])) > .0005
+                           for i in range(0, len(ref), span * 20)), mode
+            elif mode == 2:
+                assert all(max(map(abs, ref[ch::20])) > .001 for ch in range(18))
+                short_history = engine.audio(vbap_score(scene, bounded, score, True))
+                compare(ref, short_history, 20, 2e-6, "bounded VBAP wall history")
+            for threads in (1, 4):
+                out = engine.audio(vbap_score(scene, native, score, True, mode), threads=threads)
+                assert not any(out[18::20]) and not any(out[19::20])
+                error = max(error, compare(ref, out, 20, 2e-6, (label, mode, threads)))
+    print(f"PASS static and moving VBAP reflections on 18 speakers and two silent pads "
+          f"with 1 and 4 threads, peak error {error:.3g}", flush=True)
+
+
+def timed_render(engine, source, native, *, threads=1):
+    flags = ["-m128", f"-j{threads}", "-n"]
     if not hasattr(os, "wait4") or sys.platform not in ("darwin", "linux"):
         wall, log = engine.run(source, flags, native=native)
         rss_mib = None
@@ -249,22 +323,51 @@ def benchmark(engine, legacy, corrected):
         print(f"  {name:27} CPU {cpu:.3f} s   wall {wall:.3f} s   peak RSS {memory}", flush=True)
 
 
+def benchmark_vbap(engine, legacy, native):
+    notes = "\n".join([*(f"i1 0 1 {voice}" for voice in range(50)), "i2 0 1"])
+    # Keep the same array panner and bus in both builds to isolate propagation.
+    panner = native.split("\nopcode VbapReflections", 1)[0].replace("opcode VBAP_mix(", "opcode VBAP_zak(")
+    array_legacy = legacy.replace(udo(legacy, "VBAP_zak"), panner, 1)
+    controls = motion(benchmark=True)
+    cases = (
+        ("scalar reflection DSP", vbap_score(controls, array_legacy, notes, False, array_reference=True)),
+        ("native reflection taps", vbap_score(controls, native, notes, True)),
+    )
+    measurements = {label: [] for label, _ in cases}
+    for repeat in range(3):
+        offset = repeat % len(cases)
+        for label, source in cases[offset:] + cases[:offset]:
+            measurements[label].append(timed_render(engine, source, True))
+    print("50 moving VBAP voices, both reflection paths, 1 second at 48 kHz, ksmps=10, "
+          "one thread, median of 3", flush=True)
+    for label, runs in measurements.items():
+        cpu, wall = (statistics.median(run[index] for run in runs) for index in (0, 1))
+        rss = [run[2] for run in runs if run[2] is not None]
+        memory = f"{statistics.median(rss):.1f} MiB" if rss else "unavailable on this platform"
+        print(f"  {label:27} CPU {cpu:.3f} s   wall {wall:.3f} s   peak RSS {memory}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
     parser.add_argument("csound", nargs="?", default="csound")
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--benchmark-vbap", action="store_true")
     args = parser.parse_args()
     baseline = (FIXTURES / "baseline.csd").read_text()
     legacy = reference_udos(baseline)
     corrected = reference_udos(corrected_reflection_reference(baseline))
+    vbap = vbap_definition()
     with tempfile.TemporaryDirectory(prefix="spatial-reflections-") as temp:
         engine = Csound(args.csound, args.plugin.resolve(), Path(temp))
         static_tests(engine, legacy, corrected)
         moving_tests(engine, legacy, corrected)
         bus_tests(engine)
+        vbap_tests(engine, legacy, vbap)
         if args.benchmark:
             benchmark(engine, legacy, corrected)
+        if args.benchmark_vbap:
+            benchmark_vbap(engine, legacy, vbap)
 
 
 if __name__ == "__main__":

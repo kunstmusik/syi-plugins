@@ -13,12 +13,14 @@
 ; Native replacements applied so far:
 ;   Direct ACN/SN3D and FuMa encoding in instruments 100–109, 200–209, 300 and 400.
 ;   Diffuse and specular Ambisonic reflections also accumulate in gaAmbi.
+;   VBAP reflections use native wall taps with Csound speaker panning.
 ;   Instrument 30000 projects each native wet tap at its own template direction.
 ;   VBAP and the mono reverb send use dedicated audio arrays.
 ;   Fixed speaker and binaural projections use decoder gain matrices.
 ;   Cartesian spatializers share the native i-rate and k-rate AED conversion.
 ;   Both Doppler paths and the distance filter use native opcodes in each spatializer.
 ;   Instrument 32000 uses array DC blocking and peak meters, and projects AmbiX to FuMa.
+;   The UHJ decoder uses one Hilbert transform and aligned in-phase delays.
 ; ============================================================================
 
 ;
@@ -4998,349 +5000,30 @@ opcode ApplySpatialDoppler(aIn:a, kDistanceM:k, iMode:i, iMaxHistory:i):a
   endif
   xout(aOut)
 endop
-opcode VBAP_mix,0,ak
-  asig, kA xin
-  aSpeakers[] vbap asig, kA
+opcode VBAP_mix(aInput:a, kAzimuth:k):void
+  aSpeakers[] vbap aInput, kAzimuth
   spatial_bus_mix gaVbap, aSpeakers
 endop
 
-	opcode Diff_Reflection,0,akkkkkkiiii
+opcode VbapReflections(aInput:a, kAzimuth:k, kElevation:k, kDistance:k, iFront:i, iSide:i, iCeiling:i, iDamp:i, iHighDamp:i, iLfBoost:i, iUnit:i, iMode:i):void
+  aTaps[], kAzimuths[] spatial_early_ref_taps aInput, kAzimuth, kElevation, kDistance, iFront, iSide, iCeiling, iDamp, iHighDamp, iLfBoost, iUnit, iMode
+  ; Each VBAP call keeps its own gain interpolation state.
+  VBAP_mix(aTaps[0], kAzimuths[0])
+  VBAP_mix(aTaps[1], kAzimuths[1])
+  VBAP_mix(aTaps[2], kAzimuths[2])
+  VBAP_mix(aTaps[3], kAzimuths[3])
+  VBAP_mix(aTaps[4], kAzimuths[4])
+  VBAP_mix(aTaps[5], kAzimuths[5])
+  if iMode == 2 then
+    VBAP_mix(aTaps[6], kAzimuths[6])
+    VBAP_mix(aTaps[7], kAzimuths[7])
+    VBAP_mix(aTaps[8], kAzimuths[8])
+    VBAP_mix(aTaps[9], kAzimuths[9])
+    VBAP_mix(aTaps[10], kAzimuths[10])
+    VBAP_mix(aTaps[11], kAzimuths[11])
+  endif
+endop
 
-; INPUT
-asig, kA, kE, kD, kx, ky, kz, idamp, ilfboost, iwall, iref	xin		; polar and carthesian coordinates of source in radians,
-												; difference of source and wall
-												; wall
-												; number of reflection
-
-; calculation of points of reflection
-; frontwall= 1
-; backwall = 2
-; left sidewall = 3
-; right sidewall = 4
-; ceiling = 5
-; floor = 6
-
-krefx		=		( iref	= 1 || iref = 2 	? 	iwall	:	kx)	; assigning a position of the reflection at the x-axis
-
-krefy 		=		( iref	= 3 || iref = 4		? 	iwall	:	ky)	; assigning a position of the reflection at the y-axis
-
-krefz		=		( iref	= 5 || iref = 6 	? 	iwall	:	kz)	; assigning a position of the reflection at the z-axis
-
-
-
-
-; A, E, D - calculation of the reflecting point
-kDref		=		sqrt(krefx^2 + krefy^2 + krefz^2)				; calculates the distance of the reflection
-		
-kxref		=		krefx / kDref							; this operation generates a vector equivalent at the unit sphere
-kyref		=		krefy / kDref							; this operation generates a vector equivalent at the unit sphere 
-kzref		=		krefz / kDref							; this operation generates a vector equivalent at the unit sphere
-
-; Elevation calculation
-kEref		=		cosinv ( sqrt( 1- kzref^2))					; calculation of elevation
-kEref		=		(kzref	< 0	?	-kEref  : kEref)			; if z is negative make Elevation- vector negative too
-
-;  Angle calculation
-kAref 		= 		sininv (kyref / sqrt(kxref^2 + kyref^2)) 			; calculation of angle
-kAref		=		(kxref  >=  0  ?	kAref : 3.1415 - kAref)			; distinction of positive and negative y
-kAref		=		(kyref  <=  0  &&	kxref >= 0 ?	6.2831 +  kAref : kAref); distinction of positive and negative y and x
-
-; calculation of distance- difference (m/s) and delaytime
-kDdiff 		=		sqrt((kx - krefx)^2 + (ky-krefy)^2 + (kz - krefz)^2  )		; calculation of the difference  of kreflection and ksound
-kDist		=		kDdiff + kDref							; distance sourcesurface + distance surface listener
-kDistrev	=		1 / kDist							; reciprocal of kDist
-kDmtr		=		kDist * giunit							; calculation of difference in meters
-kdel		=		kDmtr / 0.345							; calculation of the delaytime [ms]
-
-; reflection behind the source
-kAdist		=		abs(kA - kAref)
-kEdist		=		abs(kE - kEref)
-kAdist		=		(kAdist > 6.2831	?	kAdist - 6.2831	:	kAdist)	; reduces the angle kAdist to values between 0 and 6,2831
-kmute		=		kAdist + kEdist
-kmute		=		( kmute < 1.5707 	?	sin (kmute)	:	1)	; if the reflection gets behind the source, it is muted
-
-; calculation of attenuation (gain of delay)
-kgain		= 		kDistrev * idamp * kmute					; gain of early reflection according calculation of attenuation
-
-
-; FILTERING UNIT
-kDdiff		=		( kDdiff < 0.05	? 	0.05	: 	kDdiff)			; limit the distance source reflection
-klfboost	=		(sqrt(1 / kDdiff ) + kD) * ilfboost
-afilt		tone		asig,  sqrt(kDistrev) * sr					; filtering of high frequencies according to distance
-afilt		pareq		afilt, 174, klfboost, 0.7071, 1					; boosting low frequencies for souces near the wall
-afilt		balance		afilt, asig							; balancing the output
-
-
-; REINIT-PASS
-ktrig		init		1								; initialize trigger for reinit-pass
-
-		if		ktrig	== 1	then						; at first k-cycle ...
-		reinit		cycle								; start reinit-pass from label "cycle"	
-		endif
-ktrig		=		0								; avoid repeating this every k-cycle
-
-cycle:												; start of (re)init pass
-idel		=		i(kdel)								; convert kdel to i-time for portk
-kdel		portk		kdel, .1 , idel							; smoothen kdel for the use in vdelay3 - else clicks might occur due to discontinueties of the coodinate trajectory
-
-
-; REFLECTING UNIT
-adel		interp		kdel, 0, 1							; converting delaytime to a-rate
-		rireturn									; end of (re)init pass
-asigref		vdelay3		afilt, adel, 200						; creating a reflection
-asigref		=		asigref * kgain 						; assigning a gain
-
-
-; ENCODING UNIT
-
-
-; RADIANT - DEGREE CONVERSION
-kAref		=		kAref * 57.295779513						; convert angle from radiant to degree
-kEref		=		kEref * 57.295779513						; convert elevation from radiant to degree
-
-
-
-
-; VBAP SPEAKER ROUTING
-
-; ******************************************************************************
-; ENCODING + OUTPUT UNIT
-; ******************************************************************************		
-
-
-  VBAP_mix asigref, kAref
-
-
-	endop
-	opcode Diffuse_Early_Reflections_vbap,0,akkkiiiiii
-
-
-; ifrontwall	- position of frontwall at the x-axis
-; isidewall	- position of sidewall at the y-axis
-; iceiling	- height of the ceiling measured from the zero-point of the coordinate-system
-; idamp 	- damping factor of the reflecting surface (gain of reverb)
-; ihighdamp 	- absorbtion characteristics of the wall in respect to high frequencies: frequencies above ihighdamp get filtered out
-; ilfboost	- low frequency boost for sources near a wall
-
-
-; TRAJECTORY AND SIGNAL READ IN
-asig, kA, kE, kD, ifrontwall, isidewall, iceiling, idamp, ihighdamp, ilfboost 	xin
-
-; DEGREE - RADIANT CONVERSION
-kA		=		kA * 0.01745329252 						; convert 0-360 degrees to radiant-expression
-kE		=		kE * 0.01745329252						; convert 0-90 degrees to radiant-expression
-
-
-kA		=		(kA	<	0		?	kA + 2 * $M_PI	: kA)	; prevent negative angle kA
-kA		=		(kA	>	2 * $M_PI	?	kA - 2 * $M_PI	: kA)	; prevent angle kA > 360
-
-
-;  Polar converter  -source as cartesian representation
-kx 		=		kD * cos(kA) * cos(kE)						; position of sound in kartesian coordinates
-ky 		=		kD * sin(kA) * cos(kE)						; position of sound in kartesian coordinates
-kz		=		kD * sin(kE)							; position of sound in kartesian coordinates
-kx		=		(kx < 0.01 &&  kx > -0.01	?	0.01  : kx)		; fix for that strange y-axis noise
-asig		tone		asig, ihighdamp							; filtering of high frequencies due to absorbtion characteristics of the wall
-
-iwall1		=		ifrontwall							; assign distance of the wall
-iwall2		=		-ifrontwall							; assign distance of the wall
-iwall3		=		isidewall							; assign distance of the wall
-iwall4		=		-isidewall							; assign distance of the wall
-iwall5		=		iceiling							; assign distance of the wall
-iwall6		=		-iceiling							; assign distance of the wall
-
-
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall1, 1
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall2, 2
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall3, 3
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall4, 4
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall5, 5
-Diff_Reflection	    asig, kA, kE, kD,  kx, ky, kz, idamp, ilfboost, iwall6, 6
-
-
-	endop
-	opcode Spec_Reflection,0,akkkkkkiiii
-
-
-; input
-asig, kA, kE, kx, ky, kz, kdiff, idamp, ilfboost, iwall, iref	xin		; polar and carthesian coordinates of source in raqdians,
-												; difference of source and wall
-												; wall
-												; number of reflection
-
-; calculation of points of reflection
-iwallabs	=		abs(iwall)							; absolute value of iwall
-ksum		=		iwallabs + abs(kdiff)						; distance source - wall - listener (x,y or z-component)
-
-
-; assignment of x-,y-,z- component at the wall 
-; frontwall = 1
-; backwall = 2
-; left sidewall = 3
-; right sidewall = 4
-; ceiling = 5
-; floor = 6
-
-
-krefx		= 		( iref	= 1 || iref = 2	    ?	iwall	: 	(kx/ ksum ) * iwallabs)		; assigning a position of the reflection at the x-axis
-
-krefy		= 		( iref	= 3 || iref = 4	    ?	iwall	: 	(ky/ ksum ) * iwallabs)		; assigning a position of the reflection at the y-axis
-
-krefz		= 		( iref	= 5 || iref = 6	    ?	iwall	: 	(kz/ ksum ) * iwallabs)		; assigning a position of the reflection at the z-axis
-
-
-krefx		= 		(krefx < 0.01 &&  krefx > -0.01	?	0.01  : krefx)		;  avoid zero to avoid division by zero  error (NaN) later
-krefy		= 		(krefy < 0.01 &&  krefy > -0.01	?	0.01  : krefy)		;  avoid zero to avoid division by zero  error (NaN) later
-krefz		= 		(krefz < 0.01 &&  krefz > -0.01	?	0.01  : krefz)		;  avoid zero to avoid division by zero  error (NaN) later
-
-
-
-; A, E, D - calculation of the reflecting point
-kDref		=		sqrt (krefx^2 + krefy^2 + krefz^2)				; calculates the distance of the reflection
-kxref		=		krefx / kDref							; this operation generates a vector equivalent at the unit sphere
-kyref		=		krefy / kDref							; this operation generates a vector equivalent at the unit sphere
-kzref		=		krefz / kDref							; this operation generates a vector equivalent at the unit sphere
-
-
-
-; Elevation calculation
-kEref		=		cosinv ( sqrt( 1 - kzref^2))					; calculation of elevation
-kEref		=		(kzref	< 0  	?  	-kEref  : kEref)			; if z is negative make elevation- vector negative too
-
-
-;  Angle calculation
-
-kAref 		= 		sininv (kyref / sqrt(kxref^2 + kyref^2)) 			; calculation of angle
-kAref		=		(kxref  >=  0  		?	kAref : 3.1415 - kAref)		; distinction of positive and negative y
-kAref		=		(kyref  <=  0  &&	kxref >= 0	?	6.2831 + kAref : kAref); distinction of positive and negative y and x
-
-
-; calculation of distance- difference (m/s) and delaytime
-kDdiff 		=		sqrt((kx - krefx)^2 + (ky - krefy)^2 + (kz - krefz)^2)		; calculation of the difference  of kreflection and ksound
-kDist		=		kDdiff + kDref							; distance sourcesurface + distance surface listener
-kDistrev	=		1 / kDist							; reciprocal of kDist
-kDmtr 		=		kDist * giunit							; calculation of difference in meters
-kdel		=		kDmtr / 0.345							; calculation of the delaytime [ms]
-
-
-
-; reflection behind the source
-kAdist		=		abs(kA - kAref)							; distance of angle between source and reflection
-kEdist		=		abs(kE - kEref)							; distance of elevation between source and reflection
-kAdist		=		(kAdist > 6.2831	? 	kAdist - 6.2831 : kAdist)	; reduces the angle kAdist to values between 0 and 6,2831
-kmute		=		kAdist + kEdist
-kmute		=		(kmute < 1.5707 	?	sin (kmute)	 : 1)		; if the reflection gets behind the source, it is muted
-
-
-; calculation of attenuation (gain of delay)
-kgain		= 		kDistrev * idamp * kmute					; gain of early reflection according calculation of attenuation
-
-; FILTERING UNIT
-kDdiff		=		( kDdiff < 0.05	? 	0.05 : kDdiff)				; limit the distance source - reflection
-klfboost	=		sqrt(1 / kDdiff) * ilfboost
-afilt		tone		asig, sqrt(kDistrev) * sr					; filtering of high frequencies due to absorbtion characteristics of the air
-												; according to distance
-afilt		pareq		afilt, 174, klfboost, 0.7071, 1					; boosting low frequencies for souces near the wall
-afilt		balance		afilt, asig							; balancing the output
-
-
-; REINIT-PASS
-ktrig		init		1								; initialize trigger for reinit-pass
-
-		if		ktrig	== 1	then						; at first k-cycle ...
-		reinit		cycle								; start reinit-pass from label "cycle"	
-		endif
-ktrig		=		0								; avoid repeating this every k-cycle
-
-cycle:												; start of (re)init pass
-idel		=		i(kdel)								; convert kdel to i-time for portk
-kdel		portk		kdel, .1 , idel							; smoothen kdel for the use in vdelay3 - else clicks might occur due to discontinueties of the coodinate trajectory
-
-
-; REFLECTING UNIT
-adel		interp		kdel, 0, 1							; converting delaytime to a-rate
-		rireturn									; end of (re)init pass
-asigref		vdelay3		afilt, adel, 200						; creating a reflection
-asigref		=		asigref * kgain 						; assigning a gain
-
-
-; ENCODING UNIT
-
-
-; RADIANT - DEGREE CONVERSION
-kAref		=		kAref * 57.295779513						; convert angle from radiant to degree
-kEref		=		kEref * 57.295779513						; convert elevation from radiant to degree
-
-
-
-
-; VBAP SPEAKER ROUTING
-
-; ******************************************************************************
-; ENCODING + OUTPUT UNIT
-; ******************************************************************************		
-
-
-  VBAP_mix asigref, kAref
-
-	endop
-	opcode Specular_Early_Reflections_vbap,0,akkkiiiiii
-
-
-; ifrontwall					- position of frontwall at the x-axis
-; isidewall					- position of sidewall at the y-axis
-; iceiling					- height of the ceiling measured from the zero-point of the coordinate-system
-
-		
-
-asig, kA, kE, kD, ifrontwall, isidewall, iceiling, idamp, ihighdamp, ilfboost 	xin
-
-
-
-
-; DEGREE - RADIANT CONVERSION
-kA		=		kA * 0.01745329252						; convert 0-360 degrees to radiant-expression
-kE		=		kE * 0.01745329252						; convert 0-90 degrees to radiant-expression
-
-
-kA		=		(kA	<	0		?	kA + 2 * $M_PI	: kA)	; prevent negative angle kA
-kA		=		(kA	>	2 * $M_PI	?	kA - 2 * $M_PI	: kA)	; prevent angle kA > 360
-
-
-;  Polar converter  -source as cartesian representation
-kx		= 		kD * cos(kA) * cos(kE)						; convert polar to carthesian representation
-ky		=		kD * sin(kA) * cos(kE)						; convert polar to carthesian representation
-kz		=		kD * sin(kE)							; convert polar to carthesian representation
-kx		=		(kx < 0.01 &&  kx > -0.01	?	0.01  : kx)		; fix for that strange y-axis noise
-
-iwall1		=		ifrontwall							; assign distance of the wall
-iwall2		=		-ifrontwall							; assign distance of the wall
-iwall3		=		isidewall							; assign distance of the wall
-iwall4		=		-isidewall							; assign distance of the wall
-iwall5		=		iceiling							; assign distance of the wall
-iwall6		=		-iceiling							; assign distance of the wall
-
-
-kdiff1  	=		iwall1 - kx							; distance of reflection to the frontwall
-kdiff2  	=		iwall2 - kx							; distance of reflection to the backwall
-kdiff3 		=		iwall3 - ky							; distance of reflection to the left sidewall
-kdiff4 		=		iwall4 - ky							; distance of reflection to the right sidewall
-kdiff5  	=		iwall5 - kz							; distance of reflection to the ceiling
-kdiff6  	=		iwall6 - kz							; distance of reflection to the floor
-
-asig		tone		asig, ihighdamp							; filtering of high frequencies due to absorbtion characteristics of the wall
-
-
-
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff1, idamp, ilfboost, iwall1, 1
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff2, idamp, ilfboost, iwall2, 2
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff3, idamp, ilfboost, iwall3, 3
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff4, idamp, ilfboost, iwall4, 4
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff5, idamp, ilfboost, iwall5, 5
-Spec_Reflection	    asig, kA, kE, kx, ky, kz, kdiff6, idamp, ilfboost, iwall6, 6
-
-
-	endop
 ; Gain rows follow the original speaker order. Columns follow each decoder's FuMa inputs.
 opcode Decode_Matrix, a[], a[]i[]
   aInput[], iCoefficients[] xin
@@ -5371,27 +5054,17 @@ opcode Stereo_Decode,aa,aa
   aOutput[] Decode_Matrix aInput, iGains
   xout aOutput[0], aOutput[1]
 endop
-	opcode UHJ_Decode,aa,aaa
-
-
-
-aw, ax, ay	xin				;input
-
-
-ajw1, ajw0 	hilbert2 	aw,1024,256	; hilbert transform
-ajx1, ajx0 	hilbert2 	ax,1024,256	; hilbert transform
-ajy1, ajy0 	hilbert2 	ay,1024,256	; hilbert transform
-
-
-
-achnl1 		= 0.0928 * ajx1 + 0.255 * ajx0  + 0.4699 * ajw1 - 0.171 * ajw0 + 0.3277 * ajy1 
-achnl2		= 0.0928 * ajx1 - 0.255 * ajx0  + 0.4699 * ajw1 + 0.171 * ajw0 - 0.3277 * ajy1	
-
-
-		xout	 	achnl1, achnl2	; output
-
-
-	endop
+opcode UHJ_Decode(aW:a, aX:a, aY:a):(a,a)
+  iFFTSize = 1024
+  iHopSize = 256
+  iLatency = iFFTSize / sr
+  ; At a quarter-window hop, the real Hilbert output is the delayed input.
+  aSum delay 0.0928 * aX + 0.4699 * aW, iLatency
+  aInPhase delay 0.3277 * aY, iLatency
+  aUnused, aQuadrature hilbert2 0.255 * aX - 0.171 * aW, iFFTSize, iHopSize
+  aDifference = aInPhase + aQuadrature
+  xout(aSum + aDifference, aSum - aDifference)
+endop
 ; Project the 12 virtual speakers before their per-ear HRTFs and delays.
 opcode Binaural_Speakers_2nd_order,aaaaaaaaaaaa,aaaaaaaaak
   aw, ax, ay, az, ar, as, at, au, av, krelcoef xin
@@ -6927,17 +6600,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -7848,17 +7518,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -8769,17 +8436,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -9690,17 +9354,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -10611,17 +10272,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -11532,17 +11190,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -12453,17 +12108,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -13374,17 +13026,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -14295,17 +13944,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -15216,17 +14862,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -16179,17 +15822,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -17144,17 +16784,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -18109,17 +17746,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -19074,17 +18708,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -20039,17 +19670,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -21004,17 +20632,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -21969,17 +21594,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -22934,17 +22556,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -23899,17 +23518,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -24864,17 +24480,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -25444,17 +25057,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
@@ -25975,17 +25585,14 @@ asig spatial_distance_filter asig, 22000 * kDrevsqrt
 
 
 diffref:
-if gimethod == 0 then
-  if gidiffref != 0 then
-    Diffuse_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-  if gispecref != 0 then
-    Specular_Early_Reflections_vbap asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost
-  endif
-elseif (gimethod == 1 || gimethod == 2) && (gidiffref != 0 || gispecref != 0) then
+if gidiffref != 0 || gispecref != 0 then
   iReflectionMode = (gidiffref == 0 ? 1 : (gispecref == 0 ? 0 : 2))
-  iReflectionFormat = (gimethod == 1 ? 1 : 0)
-  spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  if gimethod == 0 then
+    VbapReflections(asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, iReflectionMode)
+  elseif gimethod == 1 || gimethod == 2 then
+    iReflectionFormat = (gimethod == 1 ? 1 : 0)
+    spatial_early_ref_mix gaAmbi, asig, kA, kE, kD, gifrontwall, gisidewall, giceiling, gidamp, gihighdamp, gilfboost, giunit, giorder, iReflectionMode, iReflectionFormat
+  endif
 endif
 		
 
