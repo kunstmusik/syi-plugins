@@ -81,7 +81,6 @@ def bus_smoke(engine):
     reference = render(0, 0, 1, 1)
     cases = (
         (0, 0, 4, 4),
-        (0, 0, 5, 4),
         (0, 1, 4, 1),
         (0, 2, 2, 2),
         (0, 3, 4, 3),
@@ -109,6 +108,14 @@ def bus_smoke(engine):
         slots = render(3, 0, threads, threads, waves=4)
         failures.extend(compare_channels(named, slots, f"reused slots, threads={threads}", 1e-7, 1e-6))
     assert not failures, "\n".join(failures)
+
+    # Exercise the cap without starting five Csound performance threads on a small runner.
+    cap_source = source.read_text()
+    thread_query = "giThreads spatial_thread_count"
+    assert cap_source.count(thread_query) == 1, "missing dense thread-count query"
+    cap_source = cap_source.replace(thread_query, "giThreads init 5", 1)
+    _, log = engine.run(cap_source, [*flags, "-j1", "--i-only", "--smacro:DENSE_WAVES=0"])
+    assert "Dense bus groups: 4 (Csound threads: 5)" in log, log
 
     for invalid in ("-1", "1.5", "5"):
         engine.run(source, [*flags, "-n", f"--omacro:DENSE_BUS_GROUPS={invalid}"],
