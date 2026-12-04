@@ -46,4 +46,7 @@ if(BUILD_TESTING)
   add_test(NAME spatial_phase4
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_phase4.py"
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
+  add_test(NAME spatial_dense_bus
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_dense.py"
+            "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}" --bus-smoke)
 endif()

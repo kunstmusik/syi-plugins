@@ -114,6 +114,7 @@ at 3613. Other rates scale the 48 kHz delays and select distinct nearby primes.
 ```csound
 spatial_bus_mix aBus[], aSignal
 spatial_bus_mix aBus[], aInputs[]
+iThreads spatial_thread_count
 ```
 
 The mono form adds into channel zero. The array form adds channel for
@@ -121,6 +122,9 @@ channel from the start of the destination. Both use unity gain. Initialize
 the destination with enough channels at the writer's local `ksmps`. Each
 writer adds only within its active sample range, so overlapping notes can
 share the bus. Clear the bus after its last reader.
+
+`spatial_thread_count` reports Csound's configured performance-thread count
+at initialization.
 
 ## Shoebox early reflections
 
@@ -524,19 +528,48 @@ early reflection, per-grain local reverb, and the global wet return.
 
 ```sh
 csound --opcode-lib=build/spatial/spatial.dylib -j1 -o dense.wav spatial/research/fixtures/dense.csd
-csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_CONTROL=2 spatial/research/fixtures/dense.csd
+csound --opcode-lib=build/spatial/spatial.dylib -j4 -n spatial/research/fixtures/dense.csd
+csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_BUS_GROUPS=1 spatial/research/fixtures/dense.csd
 ```
 
 Use `-n` for timing runs. Set `--omacro:DENSE_CONTROL=0` for direct
 control, `1` for named-channel reads and writes, or `2` for named channels
 fed by a scheduled helper per grain. The three modes produce the same
-audio. Use `--omacro:DENSE_LOCAL_REVERB=0` to disable the local reverb and
-`--omacro:DENSE_DOPPLER=0` or `2` for bypass or 1024-point Doppler. The
+audio within floating-point roundoff. Use `--omacro:DENSE_LOCAL_REVERB=0`
+to disable the local reverb and `--omacro:DENSE_DOPPLER=0` or `2` for bypass
+or 1024-point Doppler. The
 default is linear Doppler. `--smacro:DENSE_WAVES=N` sets the number of
 25-note waves and a render length of `1 + 0.25 * N` seconds.
 
-These are medians of three no-output renders of the default score on
-macOS arm64 with Csound 7 double samples.
+`DENSE_BUS_GROUPS=0` (the default) chooses one pair of buses per configured
+Csound thread in direct mode, up to four pairs. Named-channel and
+scheduled controls use one pair in automatic mode because their
+channel operations share scheduler dependencies. Use
+`--omacro:DENSE_BUS_GROUPS=1` through `4` to force a layout. The fixture
+prints the selected count at startup. Each group writes to its own field
+and send arrays, and the output instrument merges them before the global
+reverb and stereo projection.
+
+The `spatial_dense_bus` test checks automatic and explicit selections,
+each control path, and stereo parity on two grain waves.
+
+On the full dense score in direct mode, the automatic layout gave these
+wall times on macOS arm64. Each value is the median of three interleaved
+no-output renders.
+
+| Threads | Forced layout | Forced wall | Automatic layout | Automatic wall |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4 groups | 4.201 s | 1 group | 4.423 s |
+| 2 | 1 group | 5.101 s | 2 groups | 2.396 s |
+| 4 | 1 group | 4.792 s | 4 groups | 1.388 s |
+
+The full stereo score matched the one-group reference within `4.02e-16`.
+The one-thread default uses the single pair directly and skips the
+merge. Earlier scratch timings varied in which single-thread layout
+finished faster.
+
+These are historical medians of three no-output renders with one shared
+bus pair on macOS arm64 with Csound 7 double samples.
 
 | Control path | 1-thread CPU / wall | 1-thread peak RSS | 4-thread CPU / wall | 4-thread peak RSS |
 | --- | ---: | ---: | ---: | ---: |
@@ -564,7 +597,7 @@ gain ramp on direct sound so its output can be compared sample by sample.
 
 ```sh
 csound -j1 -o dense-baseline.wav spatial/research/fixtures/dense_baseline.csd
-python3 -B spatial/tests/check_dense.py build/spatial/spatial.dylib --benchmark
+python3 -B spatial/tests/check_dense.py build/spatial/spatial.dylib --benchmark --bus-groups 1
 ```
 
 The comparison renders both scores at one and four threads before timing.
@@ -572,9 +605,9 @@ It uses the default 350 grains, direct control, linear Doppler, and both
 reflection families. Timing runs disable sound-file output. This measures
 the combined changes exercised by the dense ACN score.
 
-Both fixtures rendered 216,000 stereo frames. Each produced identical
-samples at one and four threads. The peak difference between the fixtures
-was `4.00e-12` on the left and `3.34e-12` on the right.
+Both fixtures rendered 216,000 stereo frames in the shared-bus comparison.
+Each produced identical samples at one and four threads. The peak difference
+between the fixtures was `4.00e-12` on the left and `3.34e-12` on the right.
 
 These are medians of three interleaved runs per fixture on macOS arm64
 with Csound 7 double samples at 48 kHz and `ksmps=10`. CPU time is the

@@ -24,13 +24,26 @@ nchnls = 2
 #ifndef DENSE_LOCAL_REVERB
 #define DENSE_LOCAL_REVERB #1#
 #end
+; 0 chooses up to one bus group per Csound thread in direct mode.
+#ifndef DENSE_BUS_GROUPS
+#define DENSE_BUS_GROUPS #0#
+#end
 
 giControl = $DENSE_CONTROL
 giDoppler = $DENSE_DOPPLER
 giLocalReverb = $DENSE_LOCAL_REVERB
+giRequestedGroups = $DENSE_BUS_GROUPS
+giThreads spatial_thread_count
+giGroups = (giRequestedGroups != 0 ? giRequestedGroups : (giControl == 0 ? min(giThreads, 4) : 1))
 giSine ftgen 0, 0, 8192, 10, 1
 gaField[] init 16
 gaSend[] init 1
+gaField2[] init 16
+gaSend2[] init 1
+gaField3[] init 16
+gaSend3[] init 1
+gaField4[] init 16
+gaSend4[] init 1
 
 opcode DenseSignal(iId:i, iLength:i):(a,a,a,k,k,k,k,k,k)
   iPhase = frac(iId * 0.618033988749895)
@@ -78,6 +91,12 @@ endop
 #
 
 instr 1
+  if giRequestedGroups < 0 || giRequestedGroups > 4 || giRequestedGroups != floor(giRequestedGroups) then
+    prints "DENSE_BUS_GROUPS must be an integer from 0 to 4\n"
+    exitnow -1
+  endif
+  prints "Dense bus groups: %d (Csound threads: %d)\n", giGroups, giThreads
+  iFirstVoice = (giControl == 0 ? 20 : 30)
   ; Two waves overlap for most of the score. Offsets cross ksmps boundaries.
   iWave = 0
   while iWave < p4 do
@@ -88,7 +107,7 @@ instr 1
       if giControl == 2 then
         schedule 10, iStart, 0.5, iId
       endif
-      schedule 20, iStart, 0.5, iId
+      schedule iFirstVoice + (iId % giGroups), iStart, 0.5, iId
       iGrain += 1
     od
     iWave += 1
@@ -103,26 +122,34 @@ instr 10
   $DENSE_WRITE_CHANNELS
 endin
 
-instr 20
-  iId = p4
+#define DENSE_DIRECT_INPUT #
+  aBody, aAir, aWindow, kX, kY, kZ, kGain, kTone, kSpace = DenseSignal(iId, p3)
+#
+
+#define DENSE_NAMED_INPUT #
   if giControl != 2 then
-    aBody, aAir, aWindow, kX, kY, kZ, kGain, kTone, kSpace = DenseSignal(iId, p3)
+    $DENSE_DIRECT_INPUT
   endif
-  if giControl != 0 then
-    $DENSE_CHANNEL_NAMES
-    if giControl == 1 then
-      $DENSE_WRITE_CHANNELS
-    endif
-    aBody chnget SBody
-    aAir chnget SAir
-    aWindow chnget SWindow
-    kX chnget SX
-    kY chnget SY
-    kZ chnget SZ
-    kGain chnget SGain
-    kTone chnget STone
-    kSpace chnget SSpace
+  $DENSE_CHANNEL_NAMES
+  if giControl == 1 then
+    $DENSE_WRITE_CHANNELS
   endif
+  aBody chnget SBody
+  aAir chnget SAir
+  aWindow chnget SWindow
+  kX chnget SX
+  kY chnget SY
+  kZ chnget SZ
+  kGain chnget SGain
+  kTone chnget STone
+  kSpace chnget SSpace
+#
+
+; Each worker has fixed bus names. Direct workers never contain channel opcodes.
+#define DENSE_VOICE(Number'Field'Send'Input) #
+instr $Number
+  iId = p4
+  $Input
 
   aSignal = (aBody + aAir * kTone) * aWindow * kGain
   kAz, kEl, kDistance spatial_xyz2aed kX, kY, kZ
@@ -134,18 +161,35 @@ instr 20
   endif
   kInverse = 1 / max(1, kDistance)
   aSignal spatial_distance_filter aSignal, 22000 * sqrt(kInverse)
-  spatial_early_ref_mix gaField, aSignal, kAz, kEl, kDistance, 8, 7, 4, 0.20, 7200, 0, 1.75, 3, 2, 0, 5
+  spatial_early_ref_mix $Field, aSignal, kAz, kEl, kDistance, 8, 7, 4, 0.20, 7200, 0, 1.75, 3, 2, 0, 5
 
   aSend delay aSignal * sqrt(kInverse) * kSpace, 0.012 + (iId % 7) * 0.001
-  spatial_bus_mix gaSend, aSend * kInverse
+  spatial_bus_mix $Send, aSend * kInverse
   aDirect = aSignal * kInverse
   if giLocalReverb != 0 then
     aLocal = aSend * (1 - kInverse)
     aLeft, aRight reverbsc aLocal, aLocal, 0.73, 7500
     aDirect = aDirect + 0.55 * (aLeft + aRight)
   endif
-  spatial_ambix_enc_mix gaField, aDirect, kAz, kEl, 3, 0, 1, 3
+  spatial_ambix_enc_mix $Field, aDirect, kAz, kEl, 3, 0, 1, 3
 endin
+#
+
+$DENSE_VOICE(20'gaField'gaSend'$DENSE_DIRECT_INPUT)
+$DENSE_VOICE(21'gaField2'gaSend2'$DENSE_DIRECT_INPUT)
+$DENSE_VOICE(22'gaField3'gaSend3'$DENSE_DIRECT_INPUT)
+$DENSE_VOICE(23'gaField4'gaSend4'$DENSE_DIRECT_INPUT)
+$DENSE_VOICE(30'gaField'gaSend'$DENSE_NAMED_INPUT)
+$DENSE_VOICE(31'gaField2'gaSend2'$DENSE_NAMED_INPUT)
+$DENSE_VOICE(32'gaField3'gaSend3'$DENSE_NAMED_INPUT)
+$DENSE_VOICE(33'gaField4'gaSend4'$DENSE_NAMED_INPUT)
+
+#define DENSE_MERGE(Field'Send) #
+  spatial_bus_mix gaField, $Field
+  spatial_bus_mix gaSend, $Send
+  clear $Field
+  clear $Send
+#
 
 instr 90
   iTapAz[] init 22
@@ -175,6 +219,15 @@ instr 90
     iChannel += 1
   od
 
+  if giGroups >= 2 then
+    $DENSE_MERGE(gaField2'gaSend2)
+  endif
+  if giGroups >= 3 then
+    $DENSE_MERGE(gaField3'gaSend3)
+  endif
+  if giGroups >= 4 then
+    $DENSE_MERGE(gaField4'gaSend4)
+  endif
   aWet[] spatial_global_reverb gaSend[0], 0.72, 1, 6300
   spatial_matrix_mix gaField, aWet, iWetMatrix
   aStereo[] init 2

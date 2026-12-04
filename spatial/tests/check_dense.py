@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare the dense Csound and spatial fixtures and optionally benchmark both."""
 import argparse
+from array import array
 import math
 from pathlib import Path
 import re
@@ -17,14 +18,12 @@ DEFAULTS = {"DENSE_WAVES": 14, "DENSE_CONTROL": 0, "DENSE_DOPPLER": 1, "DENSE_LO
 FRAMES = RATE * 9 // 2
 
 
-def render_audio(engine, source, native, label, threads):
-    audio = engine.audio(source, native=native, threads=threads)
-    assert len(audio) == FRAMES * len(CHANNELS), (label, threads, len(audio))
+def validate_audio(audio, frames, label):
+    assert len(audio) == frames * len(CHANNELS), (label, len(audio))
     for channel, name in enumerate(CHANNELS):
         samples = audio[channel::len(CHANNELS)]
-        assert all(map(math.isfinite, samples)), (label, threads, name, "nonfinite samples")
-        assert max(map(abs, samples)) > 0.001, (label, threads, name, "silent output")
-    return audio
+        assert all(map(math.isfinite, samples)), (label, name, "nonfinite samples")
+        assert max(map(abs, samples)) > 0.001, (label, name, "silent output")
 
 
 def compare_channels(reference, actual, label, peak_limit, rms_limit):
@@ -49,7 +48,9 @@ def fixture_parity(engine, cases):
     for label, source, native in cases:
         for threads in THREADS:
             print(f"  Rendering {label} with {threads} thread(s)", flush=True)
-            audio[label, threads] = render_audio(engine, source, native, label, threads)
+            rendered = engine.audio(source, native=native, threads=threads)
+            validate_audio(rendered, FRAMES, (label, threads))
+            audio[label, threads] = rendered
         failures.extend(compare_channels(audio[label, 1], audio[label, 4],
                                          f"{label} at 1 vs 4 threads", 1e-7, 1e-6))
     baseline, spatial = (case[0] for case in cases)
@@ -57,6 +58,50 @@ def fixture_parity(engine, cases):
         failures.extend(compare_channels(audio[baseline, threads], audio[spatial, threads],
                                          f"Csound vs spatial, threads={threads}", 2e-6, 5e-6))
     assert not failures, "\n".join(failures)
+
+
+def bus_smoke(engine):
+    source = FIXTURES / "dense.csd"
+    raw = engine.directory / "dense-bus.raw"
+    flags = ["-m0", "--smacro:DENSE_WAVES=2"]
+
+    def render(control, groups, threads, expected_groups):
+        label = f"control={control}, groups={groups}, threads={threads}"
+        raw.unlink(missing_ok=True)
+        _, log = engine.run(source, [*flags, f"-j{threads}", f"--omacro:DENSE_CONTROL={control}",
+                                    f"--omacro:DENSE_BUS_GROUPS={groups}", "-h",
+                                    "--format=double", "-o", str(raw)])
+        selection = f"Dense bus groups: {expected_groups} (Csound threads: {threads})"
+        assert selection in log, (label, selection, log)
+        audio = array("d", raw.read_bytes())
+        validate_audio(audio, RATE * 3 // 2, label)
+        return audio
+
+    reference = render(0, 0, 1, 1)
+    cases = (
+        (0, 0, 4, 4),
+        (0, 0, 5, 4),
+        (0, 1, 4, 1),
+        (0, 2, 2, 2),
+        (0, 3, 4, 3),
+        (0, 4, 1, 4),
+        (1, 0, 1, 1),
+        (1, 0, 4, 1),
+        (2, 0, 1, 1),
+        (2, 0, 4, 1),
+        (2, 4, 4, 4),
+    )
+    failures = []
+    for control, groups, threads, expected_groups in cases:
+        actual = render(control, groups, threads, expected_groups)
+        label = f"control={control}, groups={groups}, threads={threads}"
+        failures.extend(compare_channels(reference, actual, label, 1e-7, 1e-6))
+    assert not failures, "\n".join(failures)
+
+    for invalid in ("-1", "1.5", "5"):
+        engine.run(source, [*flags, "-n", f"--omacro:DENSE_BUS_GROUPS={invalid}"],
+                   error="DENSE_BUS_GROUPS must be an integer from 0 to 4")
+    print("PASS dense bus selection and stereo parity with direct, named and scheduled controls", flush=True)
 
 
 def benchmark(engine, cases):
@@ -79,20 +124,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
     parser.add_argument("csound", nargs="?", default="csound")
-    parser.add_argument("--benchmark", action="store_true", help="benchmark after checking sample parity")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--benchmark", action="store_true", help="benchmark after checking sample parity")
+    mode.add_argument("--bus-smoke", action="store_true", help="check dense bus selection using only the native fixture")
+    parser.add_argument("--bus-groups", type=int, choices=range(5), default=0,
+                        help="set native bus groups for the full comparison (0 selects automatically)")
     args = parser.parse_args()
+    if args.bus_smoke and args.bus_groups:
+        parser.error("--bus-smoke chooses its own bus groups")
     plugin = args.plugin.resolve()
     assert plugin.is_file(), plugin
-    cases = (
-        ("Csound", (FIXTURES / "dense_baseline.csd").read_text(), False),
-        ("spatial", (FIXTURES / "dense.csd").read_text(), True),
-    )
-    for label, source, _ in cases:
-        for macro, value in DEFAULTS.items():
-            assert re.search(rf"(?m)^#define\s+{macro}\s+#{value}#\s*$", source), (label, macro, value)
-
     with tempfile.TemporaryDirectory(prefix="spatial-dense-") as temp:
         engine = Csound(args.csound, plugin, Path(temp))
+        if args.bus_smoke:
+            bus_smoke(engine)
+            return
+        native = (FIXTURES / "dense.csd").read_text()
+        native, count = re.subn(r"(?m)^(#define[ \t]+DENSE_BUS_GROUPS[ \t]+)#0#[ \t]*$",
+                                rf"\g<1>#{args.bus_groups}#", native)
+        assert count == 1, "missing default dense bus group macro"
+        if args.bus_groups:
+            print(f"Native dense fixture with {args.bus_groups} bus group(s)", flush=True)
+        cases = (
+            ("Csound", (FIXTURES / "dense_baseline.csd").read_text(), False),
+            ("spatial", native, True),
+        )
+        for label, source, _ in cases:
+            for macro, value in DEFAULTS.items():
+                assert re.search(rf"(?m)^#define\s+{macro}\s+#{value}#\s*$", source), (label, macro, value)
         fixture_parity(engine, cases)
         if args.benchmark:
             benchmark(engine, cases)

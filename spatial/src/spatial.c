@@ -253,7 +253,21 @@ static int32_t ambix_matrix_init(CSOUND *csound, AMBIX_MATRIX *p)
     return OK;
 }
 
+typedef struct {
+    OPDS h;
+    cs_float *count;
+} THREAD_COUNT;
+
+static int32_t thread_count(CSOUND *csound, THREAD_COUNT *p)
+{
+    const int32_t configured = csound->GetOParms(csound)->numThreads;
+    *p->count = (cs_float)(configured > 0 ? configured : 1);
+    return OK;
+}
+
 static OENTRY localops[] = {
+    {.opname = "spatial_thread_count", .dsblksiz = sizeof(THREAD_COUNT),
+     .outypes = "i", .intypes = "", .init = (SUBR)thread_count},
     {.opname = "spatial_ambix_enc", .dsblksiz = sizeof(ENCODER), .outypes = "a[]",
      .intypes = "akkkopj", .init = (SUBR)enc_init, .perf = (SUBR)encoder_perf},
     {.opname = "spatial_ambix_enc_mix", .dsblksiz = sizeof(ENCODER), .flags = WI, .outypes = "",

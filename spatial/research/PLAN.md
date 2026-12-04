@@ -396,6 +396,9 @@ legacy-compatible azimuths with Csound's per-tap panning.
 
 The [dense CSD](fixtures/dense.csd) exercises overlapping, moving grains
 with local reverb and selectable named-channel and scheduling work.
+Direct control partitions the voice buses at startup using the configured
+Csound thread count. The output instrument merges the active groups before
+global reverb and stereo projection.
 Keep these synthetic attribution measurements alongside profiles of a
 real Blue project when evaluating larger orchestration changes.
 
