@@ -246,6 +246,50 @@ first `iChannels` audio channels over the note's active frames. Write zeros to
 the relevant elements of `kPeaks[]` to reset them. `iOffset` selects the first
 destination index and defaults to zero. Both array opcodes accept up to 64 channels.
 
+## Binaural convolution
+
+```csound
+aStereo[] spatial_binaural aSpeakers[], iKernels[][], iHop
+```
+
+For `N` speaker feeds, supply `2 * N` FIR rows with a common tap count.
+The first `N` rows feed the left ear and the next `N` rows feed the right
+ear, both in speaker order. Include any per-ear delay in the causal taps.
+The opcode copies the filters at init and adds `iHop` samples of latency.
+Use a power-of-two hop of at least four samples. One forward FFT per input
+is shared across both ears, and each ear uses one inverse FFT per hop.
+
+The optional path in [native.csd](research/fixtures/native.csd) uses the
+same virtual speakers, CO/SH blend, HRTFs, and ear delays as its legacy
+decoder. Generate its banks from Csound's installed HRTF files. The bank
+generator captures the legacy impulses and removes the common scheduling
+hop, which the native opcode restores during processing.
+
+```sh
+python3 spatial/research/prepare_binaural.py "$HRTF_DIR" binaural-banks --rate 48000
+python3 -B spatial/tests/check_binaural.py build/spatial/spatial.dylib --hrtf-dir "$HRTF_DIR" --benchmark
+```
+
+In the fixture, select `gidecchnls=2.2` for second-order binaural or
+`gidecchnls=2.3` for third-order binaural. Set `INCDIR` to the generated
+bank directory and pass `--omacro:SPATIAL_BINAURAL=1` to Csound to enable
+the grouped convolution. The default route uses `hrtfstat` and `delay`.
+The banks must match the sample rate and decoder order.
+
+Both ears matched the legacy decoder at 44.1, 48, and 96 kHz in impulse
+and moving-input tests, with the same onset and tail and a peak sample
+difference of `4.86e-17`. With the full 16-second fixture at 48 kHz, the
+maximum difference was `1.39e-16` at both one and four threads.
+
+These decoder timings are medians of three interleaved no-output renders
+of a 60-second moving-input score at 48 kHz, `ksmps=10`, and one thread
+on macOS arm64 with Csound 7 double samples.
+
+| Decoder | Legacy CPU / wall | Shared inverse FFT CPU / wall |
+| --- | ---: | ---: |
+| Second order | 1.646 / 1.680 s | 1.154 / 1.175 s |
+| Third order | 1.076 / 1.095 s | 0.783 / 0.836 s |
+
 ## Build and verify
 
 From the repository root, follow the [build instructions](../README.md#build):
@@ -533,10 +577,11 @@ csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_CONTROL=2 
 csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_BUS_GROUPS=1 spatial/research/fixtures/dense.csd
 ```
 
-Use `-n` for timing runs. Set `--omacro:DENSE_CONTROL=0` for direct
-control, `1` for named-channel reads and writes, or `2` for named channels
-fed by a scheduled helper per grain. The three modes produce the same
-audio within floating-point roundoff. Use `--omacro:DENSE_LOCAL_REVERB=0`
+Use `-n` for timing runs. Set `--omacro:DENSE_CONTROL=0` for inline
+control, `1` for named-channel reads and writes, `2` for scheduled
+producers using named channels, or `3` for scheduled producers using
+reusable array slots. The modes produce the same audio within
+floating-point roundoff. Use `--omacro:DENSE_LOCAL_REVERB=0`
 to disable the local reverb and `--omacro:DENSE_DOPPLER=0` or `2` for bypass
 or 1024-point Doppler. The
 default is linear Doppler. `--smacro:DENSE_WAVES=N` sets the number of
@@ -554,7 +599,37 @@ and send arrays, and the output instrument merges them before the global
 reverb and stereo projection.
 
 The `spatial_dense_bus` test checks automatic and explicit selections,
-each control path, and stereo parity on two grain waves.
+each control path, and stereo parity. Scheduled-array mode also runs four
+waves to exercise slot reuse. Each slot holds three audio and six control
+values and stays assigned for at least 750 ms for a 500 ms grain.
+
+```sh
+python3 -B spatial/tests/check_dense.py build/spatial/spatial.dylib --control-benchmark
+```
+
+The transport benchmark compares the two scheduled paths with the same
+50-voice peak at 14 and 56 waves. The 14-wave run also measures the inline
+path, which computes controls inside the grain.
+
+At 14 waves, these are medians of three interleaved no-output renders on
+macOS arm64 with Csound 7 double samples.
+
+| Threads | Named wall / peak RSS | Slots wall / peak RSS | Inline wall / peak RSS |
+| ---: | ---: | ---: | ---: |
+| 1 | 5.006 s / 61.4 MiB | 7.491 s / 73.0 MiB | 4.828 s / 58.6 MiB |
+| 4 | 3.558 s / 62.2 MiB | 6.095 s / 74.4 MiB | 1.538 s / 59.7 MiB |
+
+At 56 waves, one no-output render per case gave these results.
+
+| Threads | Named wall / peak RSS | Slots wall / peak RSS |
+| ---: | ---: | ---: |
+| 1 | 19.391 s / 64.6 MiB | 27.408 s / 73.5 MiB |
+| 4 | 19.458 s / 65.8 MiB | 23.685 s / 74.7 MiB |
+
+The slot banks have fixed capacity. The array path had higher peak RSS
+and longer wall time at both lengths. Inline controls gave the shortest
+14-wave renders. Both scheduled paths were bit-identical over the tested
+14-wave score at one and four threads.
 
 On the full dense score in direct mode, the automatic layout gave these
 wall times on macOS arm64. Each value is the median of three interleaved

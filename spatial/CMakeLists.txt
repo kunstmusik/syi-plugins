@@ -1,6 +1,6 @@
 add_library(spatial MODULE
   src/spatial.c src/reverb.c src/matrix.c src/reflections.c src/coordinates.c
-  src/doppler.c src/vdelay.c src/distance.c src/output.c)
+  src/doppler.c src/vdelay.c src/distance.c src/output.c src/binaural.c)
 target_compile_features(spatial PRIVATE c_std_99)
 target_include_directories(spatial SYSTEM PRIVATE "${CSOUND_INCLUDE_DIR}")
 if(NOT MSVC)
@@ -49,4 +49,7 @@ if(BUILD_TESTING)
   add_test(NAME spatial_dense_bus
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_dense.py"
             "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}" --bus-smoke)
+  add_test(NAME spatial_binaural
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_binaural.py"
+            "$<TARGET_FILE:spatial>" "${CSOUND_EXECUTABLE}")
 endif()

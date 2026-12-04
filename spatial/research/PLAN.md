@@ -401,8 +401,17 @@ the configured Csound thread count. Scheduled producers write the named
 channels, and read-only spatial workers can run on separate buses after
 the producers finish the block. The output instrument merges the active
 groups before global reverb and stereo projection.
+The dense fixture can also store the scheduled producers' control and
+audio blocks in bounded `k[]` and `a[]` slots. Each bus group owns a bank,
+and the ring keeps slots live through the last processing block. The named
+and array routes retain the same producer and worker lifetimes.
 Keep these synthetic attribution measurements alongside profiles of a
 real Blue project when evaluating larger orchestration changes.
+
+The optional native binaural path keeps the existing virtual speaker
+projection and input-time CO/SH blend. It uses captured legacy FIRs with
+the ear delays folded in and shares the inverse FFT across speakers for
+each ear. [Binaural convolution](../README.md#binaural-convolution)
 
 ### Out of Scope for `spatial` C Library (Tracked for Future Template Refactor)
 - **Per-grain `chnget`/`chnset` & `schedule` orchestration**: Each grain creates

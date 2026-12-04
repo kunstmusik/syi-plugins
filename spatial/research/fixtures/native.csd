@@ -21,6 +21,7 @@
 ;   Both Doppler paths and the distance filter use native opcodes in each spatializer.
 ;   Instrument 32000 uses array DC blocking and peak meters, and projects AmbiX to FuMa.
 ;   The UHJ decoder uses one Hilbert transform and aligned in-phase delays.
+;   Define SPATIAL_BINAURAL to use banks from research/prepare_binaural.py.
 ; ============================================================================
 
 ;
@@ -5101,9 +5102,42 @@ opcode Binaural_Speakers_2nd_order,aaaaaaaaaaaa,aaaaaaaaak
   xout aSpeakers[0], aSpeakers[1], aSpeakers[2], aSpeakers[3], aSpeakers[4], aSpeakers[5], aSpeakers[6], aSpeakers[7], aSpeakers[8], aSpeakers[9], aSpeakers[10], aSpeakers[11]
 endop
 
-opcode Binaural_Decode_2nd_order,aa,aaaaaaaaak
-  aw, ax, ay, az, ar, as, at, au, av, krelcoef xin
+#ifdef SPATIAL_BINAURAL
+opcode Load_Binaural_Bank(iOrder:i, iSpeakers:i):i[][]
+  SBank sprintf "binaural-%d-order%d.txt", sr, iOrder
+  iTable ftgentmp 0, 0, 0, -23, SBank
+  iRate table 0, iTable
+  iHop table 1, iTable
+  iFeeds table 2, iTable
+  iTaps table 3, iTable
+  iRows = 2 * iSpeakers
+  if iRate != sr || iHop != (sr == 96000 ? 256 : 128) || iFeeds != iSpeakers || iTaps < 1 || iTaps != floor(iTaps) || ftlen(iTable) != 4 + iRows * iTaps then
+    prints "Invalid binaural bank: %s\n", SBank
+    exitnow -1
+  endif
+  iKernels[][] init iRows, iTaps
+  iRow = 0
+  while iRow < iRows do
+    iTap = 0
+    while iTap < iTaps do
+      iValue table 4 + iRow * iTaps + iTap, iTable
+      iKernels[iRow][iTap] = iValue
+      iTap += 1
+    od
+    iRow += 1
+  od
+  xout(iKernels)
+endop
+#end
+
+opcode Binaural_Decode_2nd_order(aw:a, ax:a, ay:a, az:a, ar:a, as:a, at:a, au:a, av:a, krelcoef:k):(a,a)
   achnl_1, achnl_2, achnl_3, achnl_4, achnl_5, achnl_6, achnl_7, achnl_8, achnl_9, achnl_10, achnl_11, achnl_12 Binaural_Speakers_2nd_order aw, ax, ay, az, ar, as, at, au, av, krelcoef
+#ifdef SPATIAL_BINAURAL
+  aSpeakers[] fillarray achnl_1, achnl_2, achnl_3, achnl_4, achnl_5, achnl_6, achnl_7, achnl_8, achnl_9, achnl_10, achnl_11, achnl_12
+  iKernels[][] Load_Binaural_Bank 2, 12
+  aStereo[] spatial_binaural aSpeakers, iKernels, (sr == 96000 ? 256 : 128)
+  xout(aStereo[0], aStereo[1])
+#else
 if sr != 44100		goto	sr48000						; skip to different sr 
 
 ; Processing with Head Related Transfer Function
@@ -5214,6 +5248,7 @@ aleft		sum		aleft_1, aleft_2, aleft_3, aleft_4, aleft_5, aleft_6, aleft_7, aleft
 
 
 
+#end
 	endop
 ; Shared bformdec1 mode 4 coefficients for FuMa W, X, Y, U, V, P, Q.
 opcode Octagon1_Decode_3rd_order,aaaaaaaa,aaaaaaaaaaaaaaaa
@@ -5232,14 +5267,17 @@ opcode Octagon1_Decode_3rd_order,aaaaaaaa,aaaaaaaaaaaaaaaa
   xout aOutput[0], aOutput[1], aOutput[2], aOutput[3], aOutput[4], aOutput[5], aOutput[6], aOutput[7]
 endop
 
-	opcode Binaural_Decode_3rd_order,aa,aaaaaaaaaaaaaaaa
-
-
-aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq xin
+opcode Binaural_Decode_3rd_order(aw:a, ax:a, ay:a, az:a, ar:a, as:a, at:a, au:a, av:a, ak:a, al:a, am:a, an:a, ao:a, ap:a, aq:a):(a,a)
         
 
 ; decode B format for 8 channel circle loudspeaker setup
 a1, a2, a3, a4, a5, a6, a7, a8 Octagon1_Decode_3rd_order aw, ax, ay, az, ar, as, at, au, av, ak, al, am, an, ao, ap, aq
+#ifdef SPATIAL_BINAURAL
+  aSpeakers[] fillarray a1, a2, a3, a4, a5, a6, a7, a8
+  iKernels[][] Load_Binaural_Bank 3, 8
+  aStereo[] spatial_binaural aSpeakers, iKernels, (sr == 96000 ? 256 : 128)
+  xout(aStereo[0], aStereo[1])
+#else
 
 ;FFL(22.5),FLL(67.5),BLL(112.5),BBL(157.5),BBR(-157.5),BRR(-112.5),FRR(-67.5),FFR(-22.5)
        
@@ -5322,6 +5360,7 @@ ar_8 		delay		ar_8, 0.00008011
  
        		xout aleft, aright		; write binaural audio out
 
+#end
 	endop
 opcode Square_Decode_2nd_order_CO,aaaa,aaaa
   aw, ax, ay, av xin

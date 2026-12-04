@@ -63,18 +63,19 @@ def fixture_parity(engine, cases):
 def bus_smoke(engine):
     source = FIXTURES / "dense.csd"
     raw = engine.directory / "dense-bus.raw"
-    flags = ["-m0", "--smacro:DENSE_WAVES=2"]
+    flags = ["-m0"]
 
-    def render(control, groups, threads, expected_groups):
-        label = f"control={control}, groups={groups}, threads={threads}"
+    def render(control, groups, threads, expected_groups, waves=2):
+        label = f"control={control}, groups={groups}, threads={threads}, waves={waves}"
         raw.unlink(missing_ok=True)
-        _, log = engine.run(source, [*flags, f"-j{threads}", f"--omacro:DENSE_CONTROL={control}",
+        _, log = engine.run(source, [*flags, f"-j{threads}", f"--smacro:DENSE_WAVES={waves}",
+                                    f"--omacro:DENSE_CONTROL={control}",
                                     f"--omacro:DENSE_BUS_GROUPS={groups}", "-h",
                                     "--format=double", "-o", str(raw)])
         selection = f"Dense bus groups: {expected_groups} (Csound threads: {threads})"
         assert selection in log, (label, selection, log)
         audio = array("d", raw.read_bytes())
-        validate_audio(audio, RATE * 3 // 2, label)
+        validate_audio(audio, RATE + RATE * waves // 4, label)
         return audio
 
     reference = render(0, 0, 1, 1)
@@ -92,12 +93,21 @@ def bus_smoke(engine):
         (2, 0, 4, 4),
         (2, 1, 4, 1),
         (2, 4, 4, 4),
+        (3, 0, 1, 1),
+        (3, 0, 2, 2),
+        (3, 0, 4, 4),
+        (3, 1, 4, 1),
+        (3, 3, 4, 3),
     )
     failures = []
     for control, groups, threads, expected_groups in cases:
         actual = render(control, groups, threads, expected_groups)
         label = f"control={control}, groups={groups}, threads={threads}"
         failures.extend(compare_channels(reference, actual, label, 1e-7, 1e-6))
+    for threads in THREADS:
+        named = render(2, 0, threads, threads, waves=4)
+        slots = render(3, 0, threads, threads, waves=4)
+        failures.extend(compare_channels(named, slots, f"reused slots, threads={threads}", 1e-7, 1e-6))
     assert not failures, "\n".join(failures)
 
     for invalid in ("-1", "1.5", "5"):
@@ -106,20 +116,33 @@ def bus_smoke(engine):
     print("PASS dense bus selection and stereo parity with direct, named and scheduled controls", flush=True)
 
 
-def benchmark(engine, cases):
+def benchmark(engine, cases, repeats=3):
     for threads in THREADS:
-        print(f"Timing both scores with {threads} thread(s)", flush=True)
+        print(f"Timing renders with {threads} thread(s)", flush=True)
         measurements = {label: [] for label, _, _ in cases}
-        for repeat in range(3):
+        for repeat in range(repeats):
             offset = repeat % len(cases)
             for label, source, native in cases[offset:] + cases[:offset]:
                 measurements[label].append(timed_render(engine, source, native, threads=threads))
-        print(f"Dense score, 48 kHz, ksmps=10, threads={threads}, median of 3 no-output renders")
+        print(f"Dense score, 48 kHz, ksmps=10, threads={threads}, {repeats} no-output render(s) per case")
         for label, runs in measurements.items():
             cpu, wall = (statistics.median(run[index] for run in runs) for index in (0, 1))
             rss = [run[2] for run in runs if run[2] is not None]
             memory = f"{statistics.median(rss):.1f} MiB" if rss else "unavailable on this platform"
             print(f"  {label:14} CPU {cpu:.3f} s   wall {wall:.3f} s   peak RSS {memory}", flush=True)
+
+
+def control_benchmark(engine, source):
+    for waves, repeats in ((14, 3), (56, 1)):
+        print(f"Scheduled control transport, {waves} waves at the same 50-voice peak", flush=True)
+        score = source.replace("#define DENSE_WAVES #14#", f"#define DENSE_WAVES #{waves}#")
+        modes = [("Named channels", 2), ("Reusable slots", 3)]
+        if waves == 14:
+            modes.append(("Inline producer", 0))
+        cases = tuple((label, score.replace("#define DENSE_CONTROL #0#",
+                                            f"#define DENSE_CONTROL #{control}#"), True)
+                      for label, control in modes)
+        benchmark(engine, cases, repeats)
 
 
 def main():
@@ -129,11 +152,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--benchmark", action="store_true", help="benchmark after checking sample parity")
     mode.add_argument("--bus-smoke", action="store_true", help="check dense bus selection using only the native fixture")
+    mode.add_argument("--control-benchmark", action="store_true",
+                      help="time the two scheduled control transports at 14 and 56 waves")
     parser.add_argument("--bus-groups", type=int, choices=range(5), default=0,
                         help="set native bus groups for the full comparison (0 selects automatically)")
     args = parser.parse_args()
-    if args.bus_smoke and args.bus_groups:
-        parser.error("--bus-smoke chooses its own bus groups")
+    if (args.bus_smoke or args.control_benchmark) and args.bus_groups:
+        parser.error("--bus-groups applies to the full baseline comparison")
     plugin = args.plugin.resolve()
     assert plugin.is_file(), plugin
     with tempfile.TemporaryDirectory(prefix="spatial-dense-") as temp:
@@ -142,6 +167,9 @@ def main():
             bus_smoke(engine)
             return
         native = (FIXTURES / "dense.csd").read_text()
+        if args.control_benchmark:
+            control_benchmark(engine, native)
+            return
         native, count = re.subn(r"(?m)^(#define[ \t]+DENSE_BUS_GROUPS[ \t]+)#0#[ \t]*$",
                                 rf"\g<1>#{args.bus_groups}#", native)
         assert count == 1, "missing default dense bus group macro"

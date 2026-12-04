@@ -12,7 +12,7 @@ ksmps = 10
 nchnls = 2
 0dbfs = 1
 
-; 0: direct values, 1: named channels, 2: a scheduled producer with named channels.
+; 0: direct values, 1: named channels, 2: scheduled named channels, 3: scheduled arrays.
 #ifndef DENSE_CONTROL
 #define DENSE_CONTROL #0#
 #end
@@ -34,7 +34,8 @@ giDoppler = $DENSE_DOPPLER
 giLocalReverb = $DENSE_LOCAL_REVERB
 giRequestedGroups = $DENSE_BUS_GROUPS
 giThreads spatial_thread_count
-giGroups = (giRequestedGroups != 0 ? giRequestedGroups : (giControl == 0 || giControl == 2 ? min(giThreads, 4) : 1))
+giAutoGroups = (giControl == 0 || giControl == 2 || giControl == 3 ? min(giThreads, 4) : 1)
+giGroups = (giRequestedGroups == 0 ? giAutoGroups : giRequestedGroups)
 giSine ftgen 0, 0, 8192, 10, 1
 gaField[] init 16
 gaSend[] init 1
@@ -44,6 +45,19 @@ gaField3[] init 16
 gaSend3[] init 1
 gaField4[] init 16
 gaSend4[] init 1
+
+giGrainsPerWave = 25
+; Three 0.25-second waves leave a full wave between a 0.5-second note's end
+; and reuse of its slot, including at partial k-block boundaries.
+giArraySlots = ceil(3 * giGrainsPerWave / max(1, giGroups))
+#define DENSE_ARRAY_BANK(Group'Audio'Control) #
+  $Audio[] init 3 * (giControl == 3 && giGroups >= $Group ? giArraySlots : 1)
+  $Control[] init 6 * (giControl == 3 && giGroups >= $Group ? giArraySlots : 1)
+#
+$DENSE_ARRAY_BANK(1'gaGrainAudio'gkGrainControl)
+$DENSE_ARRAY_BANK(2'gaGrainAudio2'gkGrainControl2)
+$DENSE_ARRAY_BANK(3'gaGrainAudio3'gkGrainControl3)
+$DENSE_ARRAY_BANK(4'gaGrainAudio4'gkGrainControl4)
 
 opcode DenseSignal(iId:i, iLength:i):(a,a,a,k,k,k,k,k,k)
   iPhase = frac(iId * 0.618033988749895)
@@ -96,18 +110,21 @@ instr 1
     exitnow -1
   endif
   prints "Dense bus groups: %d (Csound threads: %d)\n", giGroups, giThreads
-  iFirstVoice = (giControl == 0 ? 20 : (giControl == 2 ? 40 : 30))
+  iFirstVoice = (giControl == 0 ? 20 : (giControl == 2 ? 40 : (giControl == 3 ? 50 : 30)))
   ; Two waves overlap for most of the score. Offsets cross ksmps boundaries.
   iWave = 0
   while iWave < p4 do
     iGrain = 0
-    while iGrain < 25 do
-      iId = 25 * iWave + iGrain
+    while iGrain < giGrainsPerWave do
+      iId = giGrainsPerWave * iWave + iGrain
+      iGroup = iId % giGroups
       iStart = (43 + 12000 * iWave + 13 * iGrain) / sr
       if giControl == 2 then
         schedule 10, iStart, 0.5, iId
+      elseif giControl == 3 then
+        schedule 11 + iGroup, iStart, 0.5, iId
       endif
-      schedule iFirstVoice + (iId % giGroups), iStart, 0.5, iId
+      schedule iFirstVoice + iGroup, iStart, 0.5, iId
       iGrain += 1
     od
     iWave += 1
@@ -121,6 +138,35 @@ instr 10
   $DENSE_CHANNEL_NAMES
   $DENSE_WRITE_CHANNELS
 endin
+
+#define DENSE_ARRAY_SLOT #
+  iSlot = int(iId / giGroups) % giArraySlots
+  iAudioBase = 3 * iSlot
+  iControlBase = 6 * iSlot
+#
+
+; Producer/worker pairs share just their own group's arrays in Csound's
+; dependency graph. Lower-numbered producers publish before worker reads.
+#define DENSE_ARRAY_PRODUCER(Number'Audio'Control) #
+instr $Number
+  iId = p4
+  $DENSE_ARRAY_SLOT
+  aBody, aAir, aWindow, kX, kY, kZ, kGain, kTone, kSpace = DenseSignal(iId, p3)
+  $Audio[iAudioBase] = aBody
+  $Audio[iAudioBase + 1] = aAir
+  $Audio[iAudioBase + 2] = aWindow
+  $Control[iControlBase] = kX
+  $Control[iControlBase + 1] = kY
+  $Control[iControlBase + 2] = kZ
+  $Control[iControlBase + 3] = kGain
+  $Control[iControlBase + 4] = kTone
+  $Control[iControlBase + 5] = kSpace
+endin
+#
+$DENSE_ARRAY_PRODUCER(11'gaGrainAudio'gkGrainControl)
+$DENSE_ARRAY_PRODUCER(12'gaGrainAudio2'gkGrainControl2)
+$DENSE_ARRAY_PRODUCER(13'gaGrainAudio3'gkGrainControl3)
+$DENSE_ARRAY_PRODUCER(14'gaGrainAudio4'gkGrainControl4)
 
 #define DENSE_DIRECT_INPUT #
   aBody, aAir, aWindow, kX, kY, kZ, kGain, kTone, kSpace = DenseSignal(iId, p3)
@@ -152,6 +198,19 @@ endin
 #define DENSE_SCHEDULED_INPUT #
   $DENSE_CHANNEL_NAMES
   $DENSE_READ_CHANNELS
+#
+
+#define DENSE_ARRAY_INPUT(Audio'Control) #
+  $DENSE_ARRAY_SLOT
+  aBody = $Audio[iAudioBase]
+  aAir = $Audio[iAudioBase + 1]
+  aWindow = $Audio[iAudioBase + 2]
+  kX = $Control[iControlBase]
+  kY = $Control[iControlBase + 1]
+  kZ = $Control[iControlBase + 2]
+  kGain = $Control[iControlBase + 3]
+  kTone = $Control[iControlBase + 4]
+  kSpace = $Control[iControlBase + 5]
 #
 
 ; Each worker has fixed bus names.
@@ -196,6 +255,10 @@ $DENSE_VOICE(40'gaField'gaSend'$DENSE_SCHEDULED_INPUT)
 $DENSE_VOICE(41'gaField2'gaSend2'$DENSE_SCHEDULED_INPUT)
 $DENSE_VOICE(42'gaField3'gaSend3'$DENSE_SCHEDULED_INPUT)
 $DENSE_VOICE(43'gaField4'gaSend4'$DENSE_SCHEDULED_INPUT)
+$DENSE_VOICE(50'gaField'gaSend'$DENSE_ARRAY_INPUT(gaGrainAudio'gkGrainControl))
+$DENSE_VOICE(51'gaField2'gaSend2'$DENSE_ARRAY_INPUT(gaGrainAudio2'gkGrainControl2))
+$DENSE_VOICE(52'gaField3'gaSend3'$DENSE_ARRAY_INPUT(gaGrainAudio3'gkGrainControl3))
+$DENSE_VOICE(53'gaField4'gaSend4'$DENSE_ARRAY_INPUT(gaGrainAudio4'gkGrainControl4))
 
 #define DENSE_MERGE(Field'Send) #
   spatial_bus_mix gaField, $Field

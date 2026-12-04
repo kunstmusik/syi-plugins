@@ -307,6 +307,7 @@ PUBLIC int32_t csoundModuleInit(CSOUND *csound)
     status |= spatial_vdelay_register(csound);
     status |= spatial_distance_register(csound);
     status |= spatial_output_register(csound);
+    status |= spatial_binaural_register(csound);
     return status;
 }
 
