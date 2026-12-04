@@ -1,0 +1,168 @@
+name: Build plugins
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # This revision passes the spatial multicore tests that fail on Csound 7.0.0.
+  CSOUND_REF: 891a1d2bbce5a3e4701d89bc4420282fea709bcc
+  PYTHONUTF8: '1'
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event_name == 'pull_request'
+          && '["ubuntu-24.04", "macos-15", "windows-2025"]'
+          || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-15-intel", "windows-2025", "windows-11-arm"]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out plugins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+
+      - name: Set build paths
+        env:
+          VS_PLATFORM: ${{ runner.arch == 'ARM64' && 'ARM64' || 'x64' }}
+        run: |
+          prefix="$RUNNER_TEMP/csound-install"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            prefix="$(cygpath -m "$prefix")"
+          fi
+          printf 'CSOUND_INSTALL=%s\nVS_PLATFORM=%s\n' "$prefix" "$VS_PLATFORM" >> "$GITHUB_ENV"
+
+      - name: Cache Csound SDK and runtime
+        id: csound-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CSOUND_INSTALL }}
+          key: csound-${{ matrix.runner }}-${{ runner.arch }}-${{ env.CSOUND_REF }}-${{ hashFiles('.github/workflows/build-plugins.yml') }}
+
+      - name: Check out Csound
+        if: steps.csound-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: csound/csound
+          ref: ${{ env.CSOUND_REF }}
+          path: csound-src
+          submodules: ${{ runner.os == 'Windows' }}
+          persist-credentials: false
+
+      # Install libsndfile even on a cache hit because Csound links to it dynamically on Unix.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison flex libsndfile1-dev ninja-build
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install bison flex libsndfile ninja
+
+      - name: Install Windows build tools
+        if: runner.os == 'Windows' && steps.csound-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          choco install winflexbison3 -y --no-progress
+          & .\csound-src\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Build Csound SDK and runtime
+        if: steps.csound-cache.outputs.cache-hit != 'true'
+        run: |
+          platform_args=(-G Ninja)
+          case "$RUNNER_OS" in
+            macOS)
+              platform_args+=("-DCS_FRAMEWORK_DEST=$CSOUND_INSTALL/Frameworks"
+                "-DCMAKE_PREFIX_PATH=$(brew --prefix)" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
+              ;;
+            Windows)
+              platform_args=(-A "$VS_PLATFORM" -DUSE_VCPKG=ON
+                -DREQUIRE_PTHREADS=OFF -DUSE_ATOMIC_BUILTIN=OFF)
+              ;;
+          esac
+
+          cmake -S csound-src -B csound-build "${platform_args[@]}" \
+            -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$CSOUND_INSTALL" \
+            -DBUILD_TESTS=OFF -DBUILD_UTILITIES=OFF -DBUILD_PLUGINS=OFF \
+            -DBUILD_CSBEATS=OFF -DINSTALL_PYTHON_INTERFACE=OFF \
+            -DBUILD_MULTI_CORE=ON -DUSE_DOUBLE=ON -DUSE_FLOAT=OFF -DUSE_LIBSNDFILE=ON \
+            -DUSE_ALSA=OFF -DUSE_JACK=OFF -DUSE_PORTAUDIO=OFF -DUSE_PORTMIDI=OFF \
+            -DUSE_CURL=OFF -DUSE_GETTEXT=OFF -DUSE_LIBSAMPLERATE=OFF -DUSE_WASMTIME=OFF \
+            -DUSE_MP3=OFF
+          cmake --build csound-build --config Release --parallel
+          cmake --install csound-build --config Release
+
+      - name: Build and test plugins
+        run: |
+          headers="include/csound"
+          executable="bin/csound"
+          platform_args=(-G Ninja)
+          case "$RUNNER_OS" in
+            macOS)
+              headers="Frameworks/CsoundLib64.framework/Headers"
+              platform_args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
+              ;;
+            Windows)
+              executable="bin/csound.exe"
+              platform_args=(-A "$VS_PLATFORM")
+              ;;
+          esac
+
+          "$CSOUND_INSTALL/$executable" --version
+          cmake -S . -B build "${platform_args[@]}" -DCMAKE_BUILD_TYPE=Release \
+            "-DCSOUND_INCLUDE_DIR=$CSOUND_INSTALL/$headers" \
+            "-DCSOUND_EXECUTABLE=$CSOUND_INSTALL/$executable" \
+            -DBUILD_TESTING=ON -DPLUGIN_INSTALL_DIR=plugins
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Stage plugins
+        if: github.event_name != 'pull_request'
+        run: |
+          cmake --install build --config Release --prefix stage
+          test -d stage/plugins
+          printf '%s\n' \
+            "Plugin source commit $GITHUB_SHA" \
+            "Built and tested with Csound 7.0 double samples at commit $CSOUND_REF" \
+            "Target $RUNNER_OS $RUNNER_ARCH" > stage/BUILD-INFO.txt
+
+      - name: Upload plugin archive
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: syi-plugins-${{ github.sha }}-${{ matrix.runner }}-${{ runner.arch }}-csound7.0-double
+          path: stage/
+          if-no-files-found: error
+
+  required:
+    name: Plugin CI
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all PR builds to pass
+        run: test '${{ needs.build.result }}' = success
