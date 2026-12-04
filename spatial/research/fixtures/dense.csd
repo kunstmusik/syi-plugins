@@ -24,7 +24,7 @@ nchnls = 2
 #ifndef DENSE_LOCAL_REVERB
 #define DENSE_LOCAL_REVERB #1#
 #end
-; 0 chooses up to one bus group per Csound thread in direct mode.
+; 0 chooses up to one bus group per Csound thread in direct and scheduled modes.
 #ifndef DENSE_BUS_GROUPS
 #define DENSE_BUS_GROUPS #0#
 #end
@@ -34,7 +34,7 @@ giDoppler = $DENSE_DOPPLER
 giLocalReverb = $DENSE_LOCAL_REVERB
 giRequestedGroups = $DENSE_BUS_GROUPS
 giThreads spatial_thread_count
-giGroups = (giRequestedGroups != 0 ? giRequestedGroups : (giControl == 0 ? min(giThreads, 4) : 1))
+giGroups = (giRequestedGroups != 0 ? giRequestedGroups : (giControl == 0 || giControl == 2 ? min(giThreads, 4) : 1))
 giSine ftgen 0, 0, 8192, 10, 1
 gaField[] init 16
 gaSend[] init 1
@@ -96,7 +96,7 @@ instr 1
     exitnow -1
   endif
   prints "Dense bus groups: %d (Csound threads: %d)\n", giGroups, giThreads
-  iFirstVoice = (giControl == 0 ? 20 : 30)
+  iFirstVoice = (giControl == 0 ? 20 : (giControl == 2 ? 40 : 30))
   ; Two waves overlap for most of the score. Offsets cross ksmps boundaries.
   iWave = 0
   while iWave < p4 do
@@ -126,14 +126,7 @@ endin
   aBody, aAir, aWindow, kX, kY, kZ, kGain, kTone, kSpace = DenseSignal(iId, p3)
 #
 
-#define DENSE_NAMED_INPUT #
-  if giControl != 2 then
-    $DENSE_DIRECT_INPUT
-  endif
-  $DENSE_CHANNEL_NAMES
-  if giControl == 1 then
-    $DENSE_WRITE_CHANNELS
-  endif
+#define DENSE_READ_CHANNELS #
   aBody chnget SBody
   aAir chnget SAir
   aWindow chnget SWindow
@@ -145,7 +138,23 @@ endin
   kSpace chnget SSpace
 #
 
-; Each worker has fixed bus names. Direct workers never contain channel opcodes.
+#define DENSE_NAMED_INPUT #
+  $DENSE_DIRECT_INPUT
+  $DENSE_CHANNEL_NAMES
+  if giControl == 1 then
+    $DENSE_WRITE_CHANNELS
+  endif
+  $DENSE_READ_CHANNELS
+#
+
+; Scheduled workers only read channels, so Csound can run them concurrently
+; on separate buses after the producers.
+#define DENSE_SCHEDULED_INPUT #
+  $DENSE_CHANNEL_NAMES
+  $DENSE_READ_CHANNELS
+#
+
+; Each worker has fixed bus names.
 #define DENSE_VOICE(Number'Field'Send'Input) #
 instr $Number
   iId = p4
@@ -183,6 +192,10 @@ $DENSE_VOICE(30'gaField'gaSend'$DENSE_NAMED_INPUT)
 $DENSE_VOICE(31'gaField2'gaSend2'$DENSE_NAMED_INPUT)
 $DENSE_VOICE(32'gaField3'gaSend3'$DENSE_NAMED_INPUT)
 $DENSE_VOICE(33'gaField4'gaSend4'$DENSE_NAMED_INPUT)
+$DENSE_VOICE(40'gaField'gaSend'$DENSE_SCHEDULED_INPUT)
+$DENSE_VOICE(41'gaField2'gaSend2'$DENSE_SCHEDULED_INPUT)
+$DENSE_VOICE(42'gaField3'gaSend3'$DENSE_SCHEDULED_INPUT)
+$DENSE_VOICE(43'gaField4'gaSend4'$DENSE_SCHEDULED_INPUT)
 
 #define DENSE_MERGE(Field'Send) #
   spatial_bus_mix gaField, $Field

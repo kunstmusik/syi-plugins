@@ -529,6 +529,7 @@ early reflection, per-grain local reverb, and the global wet return.
 ```sh
 csound --opcode-lib=build/spatial/spatial.dylib -j1 -o dense.wav spatial/research/fixtures/dense.csd
 csound --opcode-lib=build/spatial/spatial.dylib -j4 -n spatial/research/fixtures/dense.csd
+csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_CONTROL=2 spatial/research/fixtures/dense.csd
 csound --opcode-lib=build/spatial/spatial.dylib -j4 -n --omacro:DENSE_BUS_GROUPS=1 spatial/research/fixtures/dense.csd
 ```
 
@@ -542,10 +543,12 @@ default is linear Doppler. `--smacro:DENSE_WAVES=N` sets the number of
 25-note waves and a render length of `1 + 0.25 * N` seconds.
 
 `DENSE_BUS_GROUPS=0` (the default) chooses one pair of buses per configured
-Csound thread in direct mode, up to four pairs. Named-channel and
-scheduled controls use one pair in automatic mode because their
-channel operations share scheduler dependencies. Use
-`--omacro:DENSE_BUS_GROUPS=1` through `4` to force a layout. The fixture
+Csound thread in direct and scheduled modes, up to four pairs. Scheduled
+producers write the named channels before read-only workers process the
+same block. Workers on separate buses can run concurrently. The
+named-channel read/write mode defaults to one pair because its workers
+share a channel write dependency. Use `--omacro:DENSE_BUS_GROUPS=1`
+through `4` to force a layout. The fixture
 prints the selected count at startup. Each group writes to its own field
 and send arrays, and the output instrument merges them before the global
 reverb and stereo projection.
@@ -567,6 +570,20 @@ The full stereo score matched the one-group reference within `4.02e-16`.
 The one-thread default uses the single pair directly and skips the
 merge. Earlier scratch timings varied in which single-thread layout
 finished faster.
+
+In scheduled mode, the previous shared-bus fixture (`bb3885d`) and the
+read-only workers rendered the same 350 grains with automatic bus selection.
+The figures are medians of three interleaved no-output renders on macOS arm64
+with Csound 7 double samples.
+
+| Threads | Previous groups | Previous CPU / wall | Read-only groups | Read-only CPU / wall |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 4.529 / 4.583 s | 1 | 4.454 / 4.484 s |
+| 4 | 1 | 26.929 / 6.790 s | 4 | 11.856 / 3.012 s |
+
+The stereo renders were bit-identical at one thread and differed by at most
+`4.03e-16` at four threads. Median peak RSS at four threads was 60.5 MiB
+before the change and 61.6 MiB with read-only workers.
 
 These are historical medians of three no-output renders with one shared
 bus pair on macOS arm64 with Csound 7 double samples.
