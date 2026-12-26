@@ -116,17 +116,34 @@ endin
 ${returns.map(verb => verb.instrument).join("\n\n")}
 
 instr 90
-  kWet = portk:k(chnget:k("mix") * chnget:k("reverb"), .02)
+  kWet = portk:k(chnget:k("mix") * chnget:k("reverb"), .02, p4)
   kLevel = portk:k(chnget:k("volume"), .02)
-  aLeft = gaSendL * sqrt(1 - kWet) + gaWetL * sqrt(kWet)
-  aRight = gaSendR * sqrt(1 - kWet) + gaWetR * sqrt(kWet)
+  ; Move only the silent tap, then crossfade over 12 ms while the tail rings.
+  kPreDelay = chnget:k("preDelay")
+  kA = init(p5)
+  kB = init(p5)
+  kBlend = init(0)
+  kDirection = init(-1)
+  if kBlend == 0 && kPreDelay != kA then
+    kB = kPreDelay
+    kDirection = 1
+  elseif kBlend == 1 && kPreDelay != kB then
+    kA = kPreDelay
+    kDirection = -1
+  endif
+  kBlend = limit:k(kBlend + kDirection / (.012 * kr), 0, 1)
+  aBlend = interp:a(kBlend)
+  ; Leave a guard millisecond so a 500 ms tap cannot wrap to zero.
+  aReturnL = vdelay3:a(gaWetL, kA, 501) * (1-aBlend) + vdelay3:a(gaWetL, kB, 501) * aBlend
+  aReturnR = vdelay3:a(gaWetR, kA, 501) * (1-aBlend) + vdelay3:a(gaWetR, kB, 501) * aBlend
+  aLeft = gaSendL * sqrt(1 - kWet) + aReturnL * sqrt(kWet)
+  aRight = gaSendR * sqrt(1 - kWet) + aReturnR * sqrt(kWet)
   out(.85 * tanh(aLeft * kLevel), .85 * tanh(aRight * kLevel))
   clear(gaWetL, gaWetR)
 endin
 </CsInstruments>
 <CsScore>
 i20 0 -1
-i90 0 -1
 f0 z
 </CsScore>
 </CsoundSynthesizer>`;
@@ -170,6 +187,11 @@ export function exampleCode(state) {
     });
     const inputs = effect.mono ? "aSend" : "aSend, aSend";
     lines.push(`aWetL, aWetR = ${verb.id}(${inputs}, ${args.join(", ")})`);
+    const ms = clamp(state.preDelay, 0, 500, 0);
+    if (ms > 0) {
+      lines.push(`iPreDelay = ${ms} / 1000`);
+      lines.push("aWetL = delay:a(aWetL, iPreDelay)", "aWetR = delay:a(aWetR, iPreDelay)");
+    }
     lines.push(`iMix = ${state.mix}`);
     for (const side of ["L", "R"]) {
       lines.push(`a${side} = aSend * sqrt(1 - iMix) + aWet${side} * ${effect.gain} * sqrt(iMix)`);
@@ -230,6 +252,7 @@ export function createEngine() {
     setChannel("volume", clamp(state.volume, 0, 1, .65));
     setChannel("reverb", Number(Boolean(state.reverb)));
     setChannel("mix", clamp(state.mix, 0, 1, .35));
+    setChannel("preDelay", clamp(state.preDelay, 0, 500, 0));
 
     const { verb, params } = settings(state);
     verb.live.forEach(key => setChannel(verb.channel(key), params[key]));
@@ -286,6 +309,9 @@ export function createEngine() {
       if ((await csound.start()) !== 0) throw new Error("Csound could not start audio.");
       ready = true;
       update(state);
+      // Seed the mixer after its control channels are ready. A cold start at
+      // 100% wet must stay silent until the first delayed reflections arrive.
+      event(`i 90 0 -1 ${controls.get("mix") * controls.get("reverb")} ${controls.get("preDelay")}`);
     } catch (error) {
       await releaseResources().catch(console.error);
       throw error;

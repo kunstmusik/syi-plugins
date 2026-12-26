@@ -12,6 +12,20 @@ or use arrow keys. Double-click a dial to reset it. **Presets** opens the
 other reverb controls, including color on the plate, halls and bloom.
 **Csound code** gives the effect chain for your own mono input.
 
+To hear a full decay, open the arrow beside **Play loop**, select **Play once**
+and press play. The eight notes stop automatically while the reverb keeps
+ringing. Every reverb has a **Long tail** preset. Try 18 seconds in either
+hall, 30 seconds in Bloom or a 9-second velvet noise response. The length
+dial for the velvet reverbs now reaches 10 seconds. Long responses take
+more memory and processing time.
+
+**Pre-delay** shifts the stereo return by 0–500 ms while the dry signal stays
+on time. Try 80 ms with Percussion for a distinct gap. Pre-delay and Mix
+stay fixed when you change presets or algorithms. Reset reverb restores
+0 ms and 35%. **Csound code** includes the delay when you use it.
+See [the native examples](../reverb/README.md#longer-tails-and-pre-delay)
+for a side-by-side comparison.
+
 The filter's resonance stops at 0.94 to keep the loop below self-oscillation.
 Changing size or velvet noise parameters starts a new return with a short
 crossfade. Notes are synthesized locally. The first play gesture loads

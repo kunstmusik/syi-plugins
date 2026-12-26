@@ -32,7 +32,7 @@ const depth = dial("depth", "Depth", 0, 5, .01, "ms");
 const size = dial("size", "Size", .4, 2);
 const color = choice("color", "Color", ["Modern", "1980s", "1970s", "Dark", "Warm"]);
 const velvet = [
-  dial("seconds", "Length", .1, 4, .01, "s", true),
+  dial("seconds", "Length", .1, 10, .01, "s", true),
   dial("density", "Density", 500, 8000, 50, "Hz", true),
 ];
 const seed = dial("seed", "Seed", 1, 999, 1);
@@ -50,6 +50,7 @@ export const algorithms = [
     ["Wide chorus", 3.6, 1.05, .8, .6, 2.5, 1.1, 1],
     ["Deep bass", 4.6, 1.6, .39, .17, 1.1, 1.45, 2],
     ["Bright concert", 7, 1.02, .9, .29, 1.9, 1.7, 1],
+    ["Long tail", 18, 1.1, .67, .16, 1.45, 1.65, 0],
   ]),
   patch("wanderhall", "Wander Hall", "Drifting reflections with a sculptable rise into the tail.", [
     decay, dial("damping", "Damping"), dial("spin", "Spin", 0, 3, .01, "Hz"),
@@ -61,6 +62,7 @@ export const algorithms = [
     ["Fast drift", 3.6, .2, 2.2, 4, .45, 115, 1.1, 1],
     ["Late swell", 5.2, .48, .48, 1.8, .96, 380, 1.4, 2],
     ["Slow drift", 7.2, .21, .68, 3.4, .78, 260, 1.7, 1],
+    ["Long tail", 18, .22, .38, 2.4, .74, 220, 1.65, 0],
   ]),
   patch("dplate", "D Plate", "Dense, bright reflections from two intertwined delay tanks.", [
     dial("decay", "Decay"), dial("damping", "Damping"), dial("diffusion", "Diffusion"),
@@ -69,6 +71,7 @@ export const algorithms = [
     ["Polished", .78, .35, .75, .98, .35, 0],
     ["Brushed", .57, .48, .85, .74, .16, 4],
     ["Silver", .91, .19, .93, 1, .62, 1],
+    ["Long tail", .97, .27, .88, .96, .45, 0],
   ]),
   patch("bloomverb", "Bloom", "Each note swells into a long, diffuse wash.", [
     { ...decay, min: .5 }, dial("attack", "Attack", 0, 4, .01, "s"), dial("diffusion", "Diffusion"),
@@ -77,6 +80,7 @@ export const algorithms = [
     ["Cloud", 9, .65, .78, .17, .45, 0],
     ["Mist", 3, .15, .9, .35, .25, 4],
     ["Glacier", 16, 1.7, .85, .09, .6, 3],
+    ["Long tail", 30, 2, .9, .12, .7, 0],
   ]),
   patch("scatterverb", "Scatter", "Moving feedback paths with independent low and high decay.", [
     { ...decay, min: .1 }, { ...decay, key: "high", label: "Treble", min: .1 },
@@ -85,6 +89,7 @@ export const algorithms = [
     ["Chamber", 2.6, 1.3, .5, 1],
     ["Closet", .55, .3, .12, .35],
     ["Vortex", 8, 5, .9, 1.6],
+    ["Long tail", 18, 11, .5, 1.55],
   ]),
   patch("dvnverb", "DVN", "Velvet noise grows sparser and darker as the sound fades.", [
     ...velvet, dial("brightness", "Brightness"), seed,
@@ -92,6 +97,7 @@ export const algorithms = [
     ["Velvet", 1.8, 2000, .5, 101],
     ["Grain", .75, 850, .2, 54],
     ["Glass", 2.5, 5000, .93, 198],
+    ["Long tail", 9, 3200, .68, 101],
   ]),
   patch("edvnverb", "EDVN", "Separate gain and brightness curves shape each reflection train.", [
     ...velvet, seed, contour, tone,
@@ -99,6 +105,7 @@ export const algorithms = [
     ["Soft rise", 2, 2200, 101, 1, 0],
     ["Reverse", 1, 3500, 111, 2, 3],
     ["Gated", .5, 4200, 94, 3, 1],
+    ["Long tail", 9, 2200, 101, 0, 0],
   ]),
   patch("bdvnverb", "BDVN", "Paired velvet pulses spread the highs first as width increases.", [
     ...velvet, dial("width", "Width", 0, 10, .01, "ms"), seed, contour, tone,
@@ -107,5 +114,6 @@ export const algorithms = [
     ["Open", 1.8, 2200, 1.7, 101, 0, 0, 0],
     ["Focused", 1, 3200, .4, 53, 0, 1, 1],
     ["Panorama", 2.4, 2600, 6.7, 34, 1, 3, 1],
+    ["Long tail", 9, 2200, 1.7, 101, 0, 0, 0],
   ]),
 ];

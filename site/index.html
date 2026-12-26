@@ -47,7 +47,16 @@
         <h1 id="title">Plugin playground</h1>
         <p>Play the keys or start a loop to hear your changes.</p>
         <div class="transport">
-          <button id="loop" aria-pressed="false"><svg><use href="#play"/></svg><span>Play loop</span></button>
+          <div class="playback">
+            <button id="loop" aria-pressed="false"><svg><use href="#play"/></svg><span>Play loop</span></button>
+            <label class="mode" title="Loop or play once">
+              <select id="mode" aria-label="Playback mode">
+                <option value="loop">Play loop</option>
+                <option value="once">Play once</option>
+              </select>
+              <svg><use href="#chevron"/></svg>
+            </label>
+          </div>
           <label class="selector source"><svg><use href="#wave"/></svg>
             <select id="source" aria-label="Sound source"></select>
             <svg class="chevron"><use href="#chevron"/></svg>

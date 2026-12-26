@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { exampleCode } from "../../site/audio.mjs";
+import { algorithms } from "../../site/patches.mjs";
 
 // The browser bundle uses these globals even for its in-process offline API.
 globalThis.self = globalThis;
@@ -54,7 +56,7 @@ function checkRegistration(api, cs, names) {
 // Csound writes interleaved audio blocks into the engine's shared memory.
 // Copy each block before requesting the next one and release the engine even
 // if a plugin throws during initialization or performance.
-function render(api, body, { channels = 2, expected = [] } = {}) {
+function render(api, body, { channels = 2, expected = [], globals = "" } = {}) {
   const cs = api.csoundCreate();
   const csd = `<CsoundSynthesizer>
 <CsOptions>
@@ -67,6 +69,7 @@ nchnls = ${channels}
 0dbfs = 1
 giGain = ftgen(1, 0, 128, -7, 0, 128, 0)
 giTone = ftgen(2, 0, 128, -7, 1, 128, 1)
+${globals}
 instr 1
   aHit = mpulse:a(1, 0)
   ${body}
@@ -188,6 +191,27 @@ test("Juno and reverb register nine opcodes and render a filtered stereo tail", 
     // The four-times oversampled filter reduces the impulse energy before convolution.
     const total = energy(channel);
     assert.ok(total > .04 && total < .06, `filtered energy: ${total}`);
+  }
+});
+
+test("playground long-tail exports shift both wet channels by 80 ms", async () => {
+  const api = await load("reverb");
+  const shift = 3840;
+  for (const { id, presets } of algorithms) {
+    const { params } = presets.find(p => p.label === "Long tail");
+    function audition(preDelay) {
+      const code = exampleCode({ algorithm: id, params, preDelay, reverb: true, mix: 1 });
+      const blocks = code.split("\n\n");
+      return render(api, `aIn = aHit\n${blocks.pop()}`, { globals: blocks.join("\n\n") });
+    }
+    const direct = audition(0);
+    const delayed = audition(80);
+    for (const ear of [0, 1]) {
+      const target = direct[ear].subarray(0, frames - shift);
+      assert.ok(energy(target) > 1e-10, id);
+      assert.equal(energy(delayed[ear].subarray(0, shift)), 0, id);
+      assert.deepEqual(delayed[ear].subarray(shift), target, id);
+    }
   }
 });
 

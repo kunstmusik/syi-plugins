@@ -58,9 +58,14 @@ h1 { font-size: clamp(36px, 4vw, 50px); font-weight: 600; line-height: 1.08; let
 .screen p { margin: 8px 0 24px; font-size: 16px; color: #e0ebff; letter-spacing: -.015em; font-weight: 450 }
 .transport { gap: 12px }
 .transport > * { height: 46px; border-radius: 10px; font-weight: 600; font-size: 16px }
-#loop { width: 146px; color: #1a36be; background: white; box-shadow: 0 2px 4px #11196c25; transition: background .2s }
-#loop:hover { background: #e9efff }
-#loop[aria-pressed="true"] { color: #172254; background: #cfecff }
+.playback { display: flex; align-items: stretch; flex: none; background: white; color: #1a36be; box-shadow: 0 2px 4px #11196c25 }
+.playback:has([aria-pressed="true"]) { color: #172254; background: #cfecff }
+#loop { width: 123px; border-radius: 10px 0 0 10px }
+.mode { position: relative; display: grid; place-items: center; width: 38px; border-radius: 0 10px 10px 0 }
+.mode::before { content: ""; position: absolute; left: 0; height: 51%; width: 1px; background: #1630b92e }
+.mode select { position: absolute; inset: 0; padding: 0; opacity: 0 }
+.mode:has(select:focus-visible) { outline: 3px solid white; outline-offset: 3px }
+#loop:hover, .mode:hover { background: #284ee812 }
 .screen :focus-visible { outline-color: white }
 .selector { display: inline-flex; align-items: center; position: relative; cursor: pointer }
 select { appearance: none; border: none; background: transparent; padding: 0 32px 0 13px; height: 100%; border-radius: inherit; width: 100% }
@@ -72,7 +77,7 @@ select option { color: var(--ink); background: #fff }
 .source select { padding-left: 43px }
 .engine-status { position: absolute; bottom: 12px; right: 20px; font-size: 13px }
 #error, noscript { color: #9b311a; padding: 12px 18px; border-radius: 10px; background: #ffe6db }
-.rack { display: grid; grid-template-columns: 3fr 4fr; gap: var(--gap) }
+.rack { display: grid; grid-template-columns: 3fr 5fr; gap: var(--gap) }
 .module, .keyboard, dialog {
   background: linear-gradient(175deg, #fff 15%, #fafbfc); border-radius: var(--radius);
   border: 1px solid var(--line); box-shadow: 0 2px 3px #1c355508, 0 5px 13px #1c355504;
@@ -98,7 +103,7 @@ h2 svg { width: 27px; height: 26px; color: var(--accent); stroke-width: 2.3 }
 .dials { display: flex; margin: 24px -10px 0 }
 .control { flex: 1; min-width: 0; text-align: center; user-select: none; display: flex; flex-direction: column; align-items: center }
 .dial {
-  position: relative; width: min(100%, 108px); aspect-ratio: 1; touch-action: none;
+  position: relative; width: min(100%, 104px); aspect-ratio: 1; touch-action: none;
   cursor: ns-resize; border-radius: 50%; -webkit-tap-highlight-color: transparent;
 }
 .arc { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 4; stroke: #dce1ea }
@@ -238,7 +243,8 @@ dialog .strip { justify-content: space-between; margin-bottom: 16px }
   .screen p { font-size: 14px; max-width: 200px; margin: 6px 0 13px }
   .transport { gap: 9px }
   .transport > * { height: 42px; font-size: 14px }
-  #loop { width: 121px }
+  #loop { width: 106px }
+  .mode { width: 32px }
   .source { min-width: 0; background: #233ccbd6 }
   .source select { padding-left: 36px; padding-right: 25px }
   .selector > svg { left: 9px; width: 17px }
@@ -280,7 +286,10 @@ dialog .strip { justify-content: space-between; margin-bottom: 16px }
   .brand img { width: 22px }
   .screen-copy { padding-inline: 13px }
   .source select { padding-inline: 29px 21px }
-  #loop { width: 110px }
+  #loop { width: 96px; gap: 3px }
+  .mode { width: 28px }
+  #reverb .control .name { font-size: 11px; letter-spacing: -.04em }
+  #reverb .control output { font-size: 12px }
   .field > span { min-width: 72px }
   #panel-content .field { gap: 8px; font-size: 13px }
 }

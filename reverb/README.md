@@ -218,11 +218,41 @@ To try one setting on its own, keep its score row and change the start time
 to zero. The score columns after the wet trim follow the opcode arguments
 from RT60 through size. Pass `p4` last as `kColor`.
 
+### Longer tails and pre-delay
+
+In the [playground](https://kunstmusik.github.io/syi-plugins/), choose
+**Long tail** under **Presets** and turn up **Pre-delay**. Select
+**Play once** with the arrow beside **Play loop** to hear the full decay.
+
+Use either score macro or both with the two hall scores and
+[TailCompare.csd](examples/TailCompare.csd). Edit the `#define` values inside
+`<CsScore>` to save the settings in a local copy.
+
+```sh
+csound --opcode-lib=build/reverb/reverb.dylib -odac --smacro:LONG=1 --smacro:PREDELAY=80 reverb/examples/TailCompare.csd
+```
+
+- `PREDELAY` accepts 0–500 ms and defaults to 0. It shifts both wet channels
+  together. Listen for the direct snap before the first reflections.
+- In the two hall scores, `LONG=1` doubles each hall's RT60 and adds
+  15 seconds per wet cue. The default of 0 uses the times in the table
+  above. Each cue also gains the
+  selected pre-delay so the next snap stays clear of the previous return.
+
+TailCompare plays the same dry reference, then `dvnverb`, `edvnverb`,
+`bdvnverb`, `scatterverb`, `dplate`, `lushhall`, `wanderhall` and `bloomverb`.
+The first return starts at 2 s. With zero pre-delay the returns run for 6 s
+each, or 18 s each with `LONG=1`. Long mode stretches velvet responses from
+3 to 9 s, raises plate feedback from 0.68 to 0.88 and triples the other
+decay times. Columns `p5` and `p6` match wet energy across all eight
+algorithms for the normal and long settings respectively.
+
 The [level test](tests/check_levels.py) checks the full mixes for clipping
 and measures the **sum of squared samples across both channels** for each
-complete wet cue. The `p5` trims match that energy within 0.1 dB across
-both hall files. The test also checks each of `ReverbCompare`, `Colors`,
-`SpaceAndMotion`, `BDVN` and `BDVNWidth` separately. Perceived loudness
+complete wet cue. In the default hall scores the `p5` trims match that
+energy within 0.1 dB across both files. The test also checks each of
+`ReverbCompare`, `Colors`, `SpaceAndMotion`, `BDVN` and `BDVNWidth`
+separately. Perceived loudness
 also depends on spectrum and timing.
 
 ### dplate

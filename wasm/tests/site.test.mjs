@@ -47,6 +47,8 @@ function observeAudio() {
   const create = AudioContext.prototype.createAnalyser;
   AudioContext.prototype.createAnalyser = function () {
     const analyser = create.call(this);
+    const start = this.currentTime;
+    window.audioSeconds = () => this.currentTime - start;
     window.hasSignal = () => {
       const samples = new Float32Array(analyser.fftSize);
       analyser.getFloatTimeDomainData(samples);
@@ -85,11 +87,17 @@ test("play the Csound instrument under a project URL", async t => {
   const base = page.url();
   await page.selectOption("#source", "saw");
   assert.equal(await page.inputValue("#source"), "saw");
+  const preDelay = page.getByRole("slider", { name: "Pre-delay" });
+  const mix = page.getByRole("slider", { name: "Mix" });
+  await preDelay.press("End");
+  await mix.press("End");
   await page.locator("#keybed button").first().hover();
   await page.mouse.down();
   await page.waitForFunction(() => window.hasSignal?.() || !document.querySelector("#error").hidden);
   assert.equal(await page.locator("#error").isVisible(), false, await page.textContent("#error"));
+  assert.ok(await page.evaluate(() => window.audioSeconds() >= .5), "dry signal leaked through on startup");
   await page.mouse.up();
+  await page.click("#reset-verb");
 
   // Check that a released key eventually goes quiet with the reverb bypassed.
   await page.click("#reverb-on");
@@ -131,6 +139,28 @@ test("play the Csound instrument under a project URL", async t => {
   await page.waitForFunction(() => window.hasSignal());
   await page.click("#loop");
   await page.waitForSelector('#loop[aria-pressed="false"]');
+
+  // Play a single phrase, then leave the engine running for the return.
+  await preDelay.press("End");
+  await page.selectOption("#algorithm", "lushhall");
+  await page.click("#settings");
+  await page.selectOption("#preset", { label: "Long tail" });
+  await page.click("#close-panel");
+  assert.equal(await preDelay.getAttribute("aria-valuenow"), "500");
+  await mix.press("End");
+  await page.click("#show-code");
+  const delayed = await page.locator("dialog[open] pre").innerText();
+  assert.match(delayed, /lushhall\(aSend, aSend, 18,/);
+  assert.match(delayed, /iPreDelay = 500 \/ 1000/);
+  await page.click("#close-panel");
+  await page.selectOption("#mode", "once");
+  await page.click("#loop");
+  await page.waitForSelector('#loop[aria-pressed="true"]');
+  await page.waitForSelector('#loop[aria-pressed="false"]');
+  assert.equal(await page.locator("#keybed .active").count(), 0);
+  await page.waitForFunction(() => window.hasSignal());
+  await page.click("#reset-verb");
+  assert.equal(await preDelay.getAttribute("aria-valuenow"), "0");
 
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 812 });

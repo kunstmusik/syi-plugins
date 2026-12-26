@@ -12,9 +12,10 @@ const filterControls = [
   { key: "drive", label: "Drive", min: .1, max: 4, step: .01, value: 1.25, unit: "×" },
 ];
 const mix = { key: "mix", label: "Mix", min: 0, max: 1, step: .01, value: .35 };
+const preDelay = { key: "preDelay", label: "Pre-delay", min: 0, max: 500, step: 1, unit: "ms", value: 0 };
 let algorithm = algorithms[0];
 const state = {
-  source: sources[0].id, volume: .65, filter: true, reverb: true, mix: mix.value,
+  source: sources[0].id, volume: .65, filter: true, reverb: true, mix: mix.value, preDelay: preDelay.value,
   ...Object.fromEntries(filterControls.map(c => [c.key, c.value])),
   algorithm: algorithm.id, params: { ...algorithm.presets[0].params },
 };
@@ -139,7 +140,7 @@ function renderFilter() {
 }
 function renderReverb() {
   $("reverb-dials").replaceChildren(
-    ...algorithm.controls.slice(0, 3).map(c => dial(c, state.params)), dial(mix, state));
+    ...algorithm.controls.slice(0, 3).map(c => dial(c, state.params)), dial(preDelay, state), dial(mix, state));
 }
 $("reset-filter").onclick = () => {
   for (const c of filterControls) state[c.key] = c.value;
@@ -149,6 +150,7 @@ $("reset-filter").onclick = () => {
 $("reset-verb").onclick = () => {
   state.params = { ...algorithm.presets[0].params };
   state.mix = mix.value;
+  state.preDelay = preDelay.value;
   renderReverb();
   change();
 };
@@ -314,11 +316,17 @@ window.addEventListener("keyup", e => release(e.code));
 // Repeat a broken chord with a rest for the end of the reverb tail.
 let loopTimer, gateTimer;
 let looping = false;
+function playbackLabel() {
+  const once = $("mode").value === "once";
+  $("loop").querySelector("span").textContent = looping
+    ? (once ? "Stop" : "Stop loop") : (once ? "Play once" : "Play loop");
+}
+$("mode").onchange = playbackLabel;
 function setLoop(on) {
   looping = on;
   $("loop").setAttribute("aria-pressed", on);
   $("loop").querySelector("use").setAttribute("href", on ? "#stop" : "#play");
-  $("loop").querySelector("span").textContent = on ? "Stop loop" : "Play loop";
+  playbackLabel();
   if (!on) {
     clearTimeout(loopTimer);
     clearTimeout(gateTimer);
@@ -336,8 +344,12 @@ $("loop").onclick = async () => {
     const index = steps[i];
     held.set("loop", index);
     sound(index);
-    gateTimer = setTimeout(() => release("loop"), 255);
-    loopTimer = setTimeout(() => step((i + 1) % steps.length), i === steps.length - 1 ? 1575 : 325);
+    const last = i === steps.length - 1;
+    gateTimer = setTimeout(() => {
+      release("loop");
+      if (last && $("mode").value === "once") setLoop(false);
+    }, 255);
+    loopTimer = setTimeout(() => step((i + 1) % steps.length), last ? 1575 : 325);
   }
   step(0);
 };
@@ -369,10 +381,10 @@ panel.onclick = e => {
   }
 };
 $("guide").onclick = () => showPanel("How to play", `
-  <p>Choose a sound beside <strong>Play loop</strong>. Start the loop, tap the piano, or use your computer keyboard. The lower octave starts at <kbd>Z</kbd>, the upper at <kbd>Q</kbd>.</p>
+  <p>Choose a sound beside <strong>Play loop</strong>. Use its arrow to select <strong>Play once</strong> and let the tail ring out. You can also tap the piano or use your computer keyboard. The lower octave starts at <kbd>Z</kbd>, the upper at <kbd>Q</kbd>.</p>
   <p>Drag a knob up or right to turn it up. Hold Shift for fine adjustments. You can also focus a dial and press the arrow keys. Double-click to reset it.</p>
   <p>The sound passes through the <strong>Juno-60 filter</strong> first, then into the stereo reverb. Switch either one off to compare it with the original.</p>
-  <p>Choose a reverb and open <strong>Presets</strong> using the sliders icon. Try the 1970s and 1980s colors on the two halls. Changes to size or velvet noise parameters rebuild the tail.</p>
+  <p>Open <strong>Presets</strong> with the sliders icon and try <strong>Long tail</strong> or the 1970s and 1980s hall colors. <strong>Pre-delay</strong> separates the return from the dry sound by up to 500 ms. Changes to size or velvet noise parameters rebuild the tail.</p>
   <p><a href="https://github.com/kunstmusik/syi-plugins/tree/main/juno60vcf" target="_blank" rel="noopener">Filter reference</a> · <a href="https://github.com/kunstmusik/syi-plugins/tree/main/reverb" target="_blank" rel="noopener">Reverb reference</a></p>`);
 $("licenses").onclick = () => showPanel("Licenses", `
   <p>Juno and reverb by Steven Yi. <a href="./licenses/LICENSES/Apache-2.0.txt" target="_blank">Apache License 2.0</a> · <a href="./licenses/NOTICE.txt" target="_blank">Notices</a></p>
