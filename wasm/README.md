@@ -1,5 +1,9 @@
 # Csound 7 WebAssembly side modules
 
+[Try Juno and reverb in the playground](https://kunstmusik.github.io/syi-plugins/)
+or [build the site locally](../site/README.md). The site serves only these
+two plugins. The CI download includes all three.
+
 [Play the browser example](USAGE.md) with the plugins from the
 [Build browser plugins workflow](https://github.com/kunstmusik/syi-plugins/actions/workflows/build-wasm.yml).
 Successful pushes to `main` and manual runs provide a versioned ZIP under

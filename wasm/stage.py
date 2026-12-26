@@ -20,6 +20,15 @@ NOTICES = (
 )
 
 
+def license_files():
+    files = {"THIRD_PARTY.md": HERE / "THIRD_PARTY.md"}
+    for name in ("LICENSE.md", "NOTICE", "LICENSES/Apache-2.0.txt", "LICENSES/LGPL-2.1.txt"):
+        files[name] = ROOT / name
+    for name in NOTICES:
+        files["third-party/" + name] = RESULT / "third-party" / name
+    return files
+
+
 def stage():
     info = RESULT / "build-info"
     metadata = json.loads((info / "toolchain.json").read_text())
@@ -37,11 +46,8 @@ def stage():
     )
     files["BUILD-INFO.json"] = (json.dumps(metadata, indent=2, sort_keys=True) + "\n").encode()
     files["README.md"] = (HERE / "USAGE.md").read_bytes()
-    files["THIRD_PARTY.md"] = (HERE / "THIRD_PARTY.md").read_bytes()
-    for name in ("LICENSE.md", "NOTICE", "LICENSES/Apache-2.0.txt", "LICENSES/LGPL-2.1.txt"):
-        files[name] = (ROOT / name).read_bytes()
-    for name in NOTICES:
-        files["third-party/" + name] = (RESULT / "third-party" / name).read_bytes()
+    for name, source in license_files().items():
+        files[name] = source.read_bytes()
 
     filename = f"syi-plugins-wasm-{version}-csound-{metadata['sdkVersion']}.zip"
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:

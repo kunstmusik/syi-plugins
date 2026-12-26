@@ -40,3 +40,11 @@ the following files from the pinned toolchain in `third-party/`.
 The build retains a linker extraction report for each module under
 `build-wasm/result/build-info/`. Review those reports and update notices when
 changing the SDK, compiler or dependencies.
+
+## Playground
+
+The separate [playground](https://kunstmusik.github.io/syi-plugins/) loads
+the browser host from jsDelivr on the first play gesture. It serves the
+Space Grotesk Latin variable font from `@fontsource-variable/space-grotesk`
+with the [font copyright and OFL 1.1 license](https://kunstmusik.github.io/syi-plugins/licenses/Space-Grotesk.txt).
+The font and host are separate from the plugin archive.

@@ -3,6 +3,10 @@
 Csound 7 opcode libraries for native hosts and [WebAssembly](wasm/README.md).
 Each library has its own README, CMake target, source, examples and tests.
 
+**[Play the Juno-60 filter and eight reverbs in your browser](https://kunstmusik.github.io/syi-plugins/)**.
+Start a loop or use the piano keys, then select **Csound code** to copy
+the current effect settings into an orchestra.
+
 | Library | Description | Csound |
 | --- | --- | --- |
 | [juno60vcf](juno60vcf/README.md) | Juno-60 four-pole lowpass filter with nonlinear resonance feedback | 7 |
@@ -19,6 +23,9 @@ Native CI builds, tests and stages **all three** modules together. Its archive
 includes the licensing scope and notices in `plugins/licenses/syi-plugins/`.
 
 ## Browser plugins
+
+The [playground](site/README.md) loads Juno and reverb. It uses the same
+compiled side modules as the CI download.
 
 The **Build browser plugins** workflow tests all three libraries with
 `@csound/browser` 7.0.0. Its downloadable ZIP contains `juno60vcf.wasm`,
@@ -116,6 +123,7 @@ LICENSES/
 NOTICE
 OPEN_SOURCE.md
 common/
+site/
 wasm/
 reverb/
 spatial/

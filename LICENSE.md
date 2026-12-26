@@ -14,6 +14,7 @@ The grant covers the following paths and the resulting `juno60vcf` and
 - `reverb/` and `common/`
 - `juno60vcf/src/`, `juno60vcf/examples/`, `juno60vcf/tests/`,
   `juno60vcf/CMakeLists.txt` and `juno60vcf/README.md`
+- Original Juno and reverb playground code and documentation in `site/`
 - Original build files, tests and documentation in `wasm/` and
   `.github/workflows/build-wasm.yml`
 - The top-level `CMakeLists.txt`, `README.md` and `OPEN_SOURCE.md`

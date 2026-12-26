@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { algorithms } from "../../site/patches.mjs";
+
+const runtime = "https://cdn.jsdelivr.net/npm/@csound/browser@7.0.0/dist/csound.js";
+const types = {
+  ".html": "text/html",
+  ".css": "text/css",
+  ".mjs": "text/javascript",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+  ".wasm": "application/wasm",
+};
+
+// Match project Pages hosting, including the subdirectory and absence of COOP/COEP.
+async function serveSite(t) {
+  const prefix = "/syi-plugins/";
+  const root = new URL("../../build-wasm/site/", import.meta.url);
+  const server = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, "http://127.0.0.1");
+    const file = pathname === prefix ? "index.html" : pathname.slice(prefix.length);
+    if (!pathname.startsWith(prefix) || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(file) || file.includes("..")) {
+      return response.writeHead(404).end();
+    }
+    try {
+      const bytes = await readFile(new URL(file, root));
+      response.writeHead(200, { "Content-Type": types[extname(file)] ?? "text/plain" }).end(bytes);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  return `http://127.0.0.1:${server.address().port}${prefix}`;
+}
+
+// Observe the scope's real time-domain samples without replacing the audio graph.
+function observeAudio() {
+  const create = AudioContext.prototype.createAnalyser;
+  AudioContext.prototype.createAnalyser = function () {
+    const analyser = create.call(this);
+    window.hasSignal = () => {
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      return samples.every(Number.isFinite) && samples.some(value => Math.abs(value) > .0001);
+    };
+    return analyser;
+  };
+}
+
+test("play the Csound instrument under a project URL", async t => {
+  const url = process.env.SITE_URL || await serveSite(t);
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  const modules = new Set();
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") console.error(message.text());
+  });
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.endsWith(".wasm")) modules.add(request.url());
+  });
+  if (!process.env.SITE_URL) {
+    const bundle = new URL("../node_modules/@csound/browser/dist/csound.js", import.meta.url);
+    await page.route(runtime, route => route.fulfill({
+      path: fileURLToPath(bundle),
+      contentType: "text/javascript",
+      headers: { "Access-Control-Allow-Origin": "*" },
+    }));
+  }
+  await page.addInitScript(observeAudio);
+  await page.goto(url);
+  assert.equal(await page.evaluate(() => crossOriginIsolated), false);
+  const base = page.url();
+  await page.selectOption("#source", "saw");
+  assert.equal(await page.inputValue("#source"), "saw");
+  await page.locator("#keybed button").first().hover();
+  await page.mouse.down();
+  await page.waitForFunction(() => window.hasSignal?.() || !document.querySelector("#error").hidden);
+  assert.equal(await page.locator("#error").isVisible(), false, await page.textContent("#error"));
+  await page.mouse.up();
+
+  // Check that a released key eventually goes quiet with the reverb bypassed.
+  await page.click("#reverb-on");
+  await page.waitForFunction(() => !window.hasSignal());
+  await page.keyboard.down("z");
+  await page.waitForFunction(() => window.hasSignal());
+  await page.keyboard.up("z");
+  await page.waitForFunction(() => !window.hasSignal());
+  await page.click("#reverb-on");
+
+  const cutoff = page.getByRole("slider", { name: "Cutoff" });
+  await cutoff.press("ArrowRight");
+  assert.ok(Number(await cutoff.getAttribute("aria-valuenow")) > 2400);
+  await page.click("#reset-filter");
+  assert.equal(await cutoff.getAttribute("aria-valuenow"), "2400");
+
+  await page.click("#loop");
+  await page.waitForSelector('#loop[aria-pressed="true"]');
+  for (const { id } of algorithms) {
+    await page.selectOption("#algorithm", id);
+    assert.equal(await page.inputValue("#algorithm"), id);
+  }
+  for (const id of ["filter-on", "reverb-on"]) {
+    const toggle = page.locator(`#${id}[role=switch]`);
+    for (const checked of ["false", "true"]) {
+      await toggle.click();
+      assert.equal(await toggle.getAttribute("aria-checked"), checked);
+    }
+  }
+  await page.selectOption("#algorithm", "dplate");
+  await page.click("#settings");
+  await page.selectOption("#preset", { index: 1 });
+  await page.click("#close-panel");
+  await page.click("#show-code");
+  const code = await page.locator("dialog[open] pre").innerText();
+  assert.match(code, /aSend = juno60vcf\(aSend,/);
+  assert.match(code, /aWetL, aWetR = dplate\(aSend, 0\.57, 0\.48,/);
+  await page.click("#close-panel");
+  await page.waitForFunction(() => window.hasSignal());
+  await page.click("#loop");
+  await page.waitForSelector('#loop[aria-pressed="false"]');
+
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 812 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow at ${width}px`);
+  }
+  const expected = ["juno60vcf", "reverb"].map(name => new URL(`plugins/${name}.wasm`, base).href);
+  assert.deepEqual([...modules].sort(), expected);
+  assert.deepEqual(errors, []);
+});

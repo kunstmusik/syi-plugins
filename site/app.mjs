@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: Apache-2.0
+import { createEngine, exampleCode } from "./audio.mjs";
+import { algorithms, sources } from "./patches.mjs";
+import { createDisplay } from "./display.mjs";
+
+const $ = id => document.getElementById(id);
+const engine = createEngine();
+const display = createDisplay($("scope"));
+const filterControls = [
+  { key: "cutoff", label: "Cutoff", min: 40, max: 18000, log: true, step: 1, value: 2400, unit: "Hz" },
+  { key: "resonance", label: "Resonance", min: 0, max: .94, step: .01, value: .35 },
+  { key: "drive", label: "Drive", min: .1, max: 4, step: .01, value: 1.25, unit: "×" },
+];
+const mix = { key: "mix", label: "Mix", min: 0, max: 1, step: .01, value: .35 };
+let algorithm = algorithms[0];
+const state = {
+  source: sources[0].id, volume: .65, filter: true, reverb: true, mix: mix.value,
+  ...Object.fromEntries(filterControls.map(c => [c.key, c.value])),
+  algorithm: algorithm.id, params: { ...algorithm.presets[0].params },
+};
+
+function change() {
+  engine.update(state);
+  display.update(state);
+}
+
+function options(select, items) {
+  select.replaceChildren(...items.map(({ id, label }) => new Option(label, id)));
+}
+options($("source"), sources);
+$("source").onchange = e => { state.source = e.target.value; change(); };
+options($("algorithm"), algorithms);
+$("algorithm").onchange = e => {
+  algorithm = algorithms.find(a => a.id === e.target.value);
+  state.algorithm = algorithm.id;
+  state.params = { ...algorithm.presets[0].params };
+  renderReverb();
+  change();
+};
+
+for (const name of ["filter", "reverb"]) {
+  const toggle = $(`${name}-on`);
+  toggle.onclick = () => {
+    state[name] = !state[name];
+    toggle.setAttribute("aria-checked", state[name]);
+    toggle.title = `${state[name] ? "Bypass" : "Enable"} ${name}`;
+    $(name).classList.toggle("bypassed", !state[name]);
+    change();
+  };
+}
+
+function format(control, value) {
+  if (control.options) return control.options[value];
+  if (control.unit === "Hz" && value >= 1000) return `${(value / 1000).toFixed(2)} kHz`;
+  if (!control.unit && control.max === 1) return `${Math.round(value * 100)}%`;
+  return `${value.toFixed(control.step === 1 ? 0 : 2)}${control.unit ? " " + control.unit : ""}`;
+}
+
+function fraction({ min, max, log }, value) {
+  return log ? Math.log(value / min) / Math.log(max / min) : (value - min) / (max - min);
+}
+
+function quantize({ min, max, step }, value) {
+  const nearest = min + Math.round((value - min) / step) * step;
+  return Math.max(min, Math.min(max, Number(nearest.toFixed(4))));
+}
+
+function fromFraction(control, f) {
+  const { log, min, max } = control;
+  return quantize(control, log ? min * (max / min) ** f : min + f * (max - min));
+}
+
+// One 270-degree scale for all dials. Each represents a native parameter,
+// with a logarithmic drag curve for pitch, density and long decays.
+const ticks = Array.from({ length: 31 }, (_, i) =>
+  `<path transform="rotate(${i * 9 - 135} 50 50)" d="M50 2v${i % 5 ? 2 : 4}"/>`).join("");
+
+function dial(control, values) {
+  const { key, label, min, max, step } = control;
+  const group = document.createElement("div");
+  group.className = "control";
+  group.innerHTML = `
+    <div class="dial" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="${min}" aria-valuemax="${max}">
+      <svg class="arc" aria-hidden="true" viewBox="0 0 100 100">
+        <g class="ticks">${ticks}</g>
+        <path d="M21 79a41 41 0 1 1 58 0"/>
+        <path d="M21 79a41 41 0 1 1 58 0" class="amount" pathLength="100"/>
+      </svg>
+      <div class="cap"><span class="needle"></span></div>
+    </div>
+    <span class="name">${label}</span><output></output>`;
+  const knob = group.querySelector(".dial");
+  const arc = group.querySelector(".amount");
+  const readout = group.querySelector("output");
+  knob.title = `${label} · Drag to adjust, double-click to reset`;
+  function paint() {
+    const value = values[key];
+    const f = fraction(control, value);
+    arc.style.strokeDasharray = `${100 * f} 100`;
+    knob.style.setProperty("--angle", `${270 * f - 135}deg`);
+    readout.textContent = format(control, value);
+    knob.setAttribute("aria-valuenow", value);
+    knob.setAttribute("aria-valuetext", readout.textContent);
+  }
+  function set(value) {
+    values[key] = value;
+    paint();
+    change();
+  }
+  let start;
+  knob.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    knob.setPointerCapture(e.pointerId);
+    start = { x: e.clientX, y: e.clientY, f: fraction(control, values[key]), fine: e.shiftKey };
+    knob.focus({ preventScroll: true });
+  };
+  knob.onpointermove = e => {
+    if (!knob.hasPointerCapture(e.pointerId)) return;
+    const distance = start.y - e.clientY + e.clientX - start.x;
+    set(fromFraction(control, start.f + distance / (start.fine ? 700 : 155)));
+  };
+  knob.ondblclick = () => set(control.value);
+  knob.onkeydown = e => {
+    const dir = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (e.key === "Home") set(min);
+    else if (e.key === "End") set(max);
+    else if (dir) {
+      const inc = e.shiftKey ? step : Math.max(step, control.log ? values[key] * .04 : (max - min) / 100);
+      set(quantize(control, values[key] + dir * inc));
+    } else return;
+    e.preventDefault();
+  };
+  paint();
+  return group;
+}
+
+function renderFilter() {
+  $("filter-dials").replaceChildren(...filterControls.map(c => dial(c, state)));
+}
+function renderReverb() {
+  $("reverb-dials").replaceChildren(
+    ...algorithm.controls.slice(0, 3).map(c => dial(c, state.params)), dial(mix, state));
+}
+$("reset-filter").onclick = () => {
+  for (const c of filterControls) state[c.key] = c.value;
+  renderFilter();
+  change();
+};
+$("reset-verb").onclick = () => {
+  state.params = { ...algorithm.presets[0].params };
+  state.mix = mix.value;
+  renderReverb();
+  change();
+};
+renderFilter();
+renderReverb();
+change();
+
+let previousLevel = state.volume;
+function level(value) {
+  if (state.volume) previousLevel = state.volume;
+  state.volume = value;
+  $("level").value = Math.round(value * 100);
+  $("level").style.setProperty("--pct", `${$("level").value}%`);
+  $("mute-toggle").querySelector("use").setAttribute("href", value ? "#volume" : "#mute");
+  $("mute-toggle").title = value ? "Mute" : "Unmute";
+  $("mute-toggle").setAttribute("aria-label", $("mute-toggle").title);
+  change();
+}
+$("level").oninput = e => level(Number(e.target.value) / 100);
+$("mute-toggle").onclick = () => level(state.volume ? 0 : previousLevel);
+level(state.volume);
+
+// Multiple pointers, typing keys and the loop can hold the same note.
+const held = new Map();
+const keys = [];
+const shortcuts = "zsxdcvgbhnjmq2w3er5t6y7ui";
+const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+let octave = 3;
+let starting;
+function pitch(index) {
+  return 12 * (octave + 1) + index;
+}
+function sound(index) {
+  engine.noteOn(pitch(index));
+  keys[index].classList.add("active");
+  display.play(engine.analyser);
+}
+function release(id) {
+  const index = held.get(id);
+  if (index === undefined) return;
+  held.delete(id);
+  if (![...held.values()].includes(index)) {
+    keys[index].classList.remove("active");
+    engine.noteOff(pitch(index));
+  }
+}
+
+function startAudio() {
+  if (starting) return starting;
+  $("error").hidden = true;
+  if (!engine.analyser) $("engine-status").textContent = "Loading audio…";
+  starting = engine.start(state).then(() => {
+    $("engine-status").textContent = "";
+    return true;
+  }).catch(error => {
+    console.error(error);
+    $("engine-status").textContent = "";
+    $("error").textContent = "Audio could not start. Check your connection and try again in a current browser with Web Audio enabled.";
+    $("error").hidden = false;
+    stopAll();
+    return false;
+  }).finally(() => { starting = undefined; });
+  return starting;
+}
+
+let firstTap;
+async function press(id, index) {
+  if (held.get(id) === index) return;
+  release(id);
+  held.set(id, index);
+  keys[index].classList.add("active");
+  const pending = !engine.analyser;
+  const tap = { id, index };
+  if (pending) firstTap = tap;
+  if (!await startAudio()) return;
+  if (held.get(id) === index) sound(index);
+  else if (pending && firstTap === tap && !held.size && !document.hidden) {
+    // A quick first tap should still sound after the host finishes loading.
+    firstTap = undefined;
+    held.set(tap, index);
+    sound(index);
+    setTimeout(() => release(tap), 230);
+  }
+}
+
+const keybed = $("keybed");
+function keyboard() {
+  $("octave").textContent = octave;
+  $("up").disabled = octave === 5;
+  $("down").disabled = octave === 1;
+  let white = 0;
+  for (let i = 0; i < shortcuts.length; i++) {
+    const key = document.createElement("button");
+    const name = names[i % 12] + (octave + Math.floor(i / 12));
+    key.setAttribute("aria-label", `${name} (${shortcuts[i].toUpperCase()})`);
+    key.className = "key";
+    key.dataset.index = i;
+    key.textContent = shortcuts[i].toUpperCase();
+    if (i > 12) key.classList.add("extra-key");
+    if (name.includes("♯")) {
+      key.classList.add("black");
+      key.style.setProperty("--place", white);
+    } else white++;
+    if (i % 12 === 0) {
+      const small = document.createElement("small");
+      small.textContent = name;
+      key.append(small);
+    }
+    key.onkeydown = e => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        if (!e.repeat) press("focused", i);
+      }
+    };
+    key.onkeyup = e => {
+      if (e.key === " " || e.key === "Enter") release("focused");
+    };
+    key.onblur = () => release("focused");
+    key.onclick = e => {
+      if (e.detail === 0) {
+        press("assist", i);
+        setTimeout(() => release("assist"), 400);
+      }
+    };
+    keys[i] = key;
+  }
+  keybed.replaceChildren(...keys);
+}
+keyboard();
+function shiftOctave(by) {
+  stopAll();
+  octave = Math.min(5, Math.max(1, octave + by));
+  keyboard();
+}
+$("down").onclick = () => shiftOctave(-1);
+$("up").onclick = () => shiftOctave(1);
+
+keybed.onpointerdown = e => {
+  const key = e.target.closest(".key");
+  if (!key || e.button !== 0) return;
+  e.preventDefault();
+  keybed.setPointerCapture(e.pointerId);
+  press(e.pointerId, Number(key.dataset.index));
+};
+keybed.onpointermove = e => {
+  if (!keybed.hasPointerCapture(e.pointerId)) return;
+  const key = document.elementFromPoint(e.clientX, e.clientY)?.closest(".key");
+  if (key) press(e.pointerId, Number(key.dataset.index));
+  else release(e.pointerId);
+};
+keybed.onlostpointercapture = keybed.onpointercancel = keybed.onpointerup = e => release(e.pointerId);
+window.addEventListener("keydown", e => {
+  if (e.metaKey || e.altKey || e.ctrlKey || e.repeat || e.defaultPrevented ||
+      e.target.closest("select, input, dialog")) return;
+  const index = shortcuts.indexOf(e.key.toLowerCase());
+  if (index >= 0) {
+    e.preventDefault();
+    press(e.code, index);
+  }
+});
+window.addEventListener("keyup", e => release(e.code));
+
+// Repeat a broken chord with a rest for the end of the reverb tail.
+let loopTimer, gateTimer;
+let looping = false;
+function setLoop(on) {
+  looping = on;
+  $("loop").setAttribute("aria-pressed", on);
+  $("loop").querySelector("use").setAttribute("href", on ? "#stop" : "#play");
+  $("loop").querySelector("span").textContent = on ? "Stop loop" : "Play loop";
+  if (!on) {
+    clearTimeout(loopTimer);
+    clearTimeout(gateTimer);
+    release("loop");
+  }
+}
+let loopGeneration = 0;
+$("loop").onclick = async () => {
+  const generation = ++loopGeneration;
+  setLoop(!looping);
+  if (!looping || !await startAudio() || !looping || generation !== loopGeneration) return;
+  const steps = [0, 7, 12, 15, 19, 14, 7, 10];
+  function step(i) {
+    if (!looping) return;
+    const index = steps[i];
+    held.set("loop", index);
+    sound(index);
+    gateTimer = setTimeout(() => release("loop"), 255);
+    loopTimer = setTimeout(() => step((i + 1) % steps.length), i === steps.length - 1 ? 1575 : 325);
+  }
+  step(0);
+};
+function stopAll() {
+  setLoop(false);
+  firstTap = undefined;
+  for (const id of held.keys()) release(id);
+  engine.silence();
+}
+window.addEventListener("blur", () => {
+  firstTap = undefined;
+  for (const id of held.keys()) if (id !== "loop") release(id);
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopAll(); });
+window.addEventListener("pagehide", () => { stopAll(); engine.destroy(); });
+
+const panel = $("panel");
+const content = $("panel-content");
+function showPanel(title, html) {
+  $("panel-title").textContent = title;
+  content.innerHTML = html;
+  panel.showModal();
+}
+$("close-panel").onclick = () => panel.close();
+panel.onclick = e => {
+  if (e.target === panel) {
+    const rect = panel.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) panel.close();
+  }
+};
+$("guide").onclick = () => showPanel("How to play", `
+  <p>Choose a sound beside <strong>Play loop</strong>. Start the loop, tap the piano, or use your computer keyboard. The lower octave starts at <kbd>Z</kbd>, the upper at <kbd>Q</kbd>.</p>
+  <p>Drag a knob up or right to turn it up. Hold Shift for fine adjustments. You can also focus a dial and press the arrow keys. Double-click to reset it.</p>
+  <p>The sound passes through the <strong>Juno-60 filter</strong> first, then into the stereo reverb. Switch either one off to compare it with the original.</p>
+  <p>Choose a reverb and open <strong>Presets</strong> using the sliders icon. Try the 1970s and 1980s colors on the two halls. Changes to size or velvet noise parameters rebuild the tail.</p>
+  <p><a href="https://github.com/kunstmusik/syi-plugins/tree/main/juno60vcf" target="_blank" rel="noopener">Filter reference</a> · <a href="https://github.com/kunstmusik/syi-plugins/tree/main/reverb" target="_blank" rel="noopener">Reverb reference</a></p>`);
+$("licenses").onclick = () => showPanel("Licenses", `
+  <p>Juno and reverb by Steven Yi. <a href="./licenses/LICENSES/Apache-2.0.txt" target="_blank">Apache License 2.0</a> · <a href="./licenses/NOTICE.txt" target="_blank">Notices</a></p>
+  <p><a href="https://github.com/csound/csound/tree/67fc4649e57396bebae029249e789911b6483981/platform/wasm-wasi" target="_blank" rel="noopener">Csound 7.0.0</a> runs in your browser. <a href="./licenses/LICENSES/LGPL-2.1.txt" target="_blank">LGPL 2.1</a></p>
+  <p><a href="https://github.com/kunstmusik/syi-plugins/blob/main/wasm/THIRD_PARTY.md" target="_blank" rel="noopener">WASI dependencies</a> · <a href="./licenses/Space-Grotesk.txt" target="_blank">Space Grotesk font license</a></p>`);
+$("show-code").onclick = () => {
+  showPanel("Csound code", `<p>Use these settings with a mono input named <strong>aIn</strong> in Csound 7. Move any global tables above the instrument.</p>
+    <pre></pre><button class="primary">Copy code</button>`);
+  const code = content.querySelector("pre");
+  code.textContent = exampleCode(state);
+  content.querySelector("button").onclick = async e => {
+    const button = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = "Copied";
+    } catch {
+      window.getSelection().selectAllChildren(code);
+      button.textContent = "Code selected. Copy with your keyboard.";
+    }
+  };
+};
+
+$("settings").onclick = () => {
+  showPanel(algorithm.label, `<p><strong>${algorithm.id}</strong> · ${algorithm.description}</p>
+    <label class="field"><span>Preset</span><select id="preset"></select></label>`);
+  const presets = $("preset");
+  options(presets, algorithm.presets.map(({ label }, id) => ({ id, label })));
+  const custom = new Option("Custom", "custom");
+  custom.disabled = true;
+  presets.add(custom);
+  const fields = [];
+  function refresh() {
+    const current = algorithm.presets.findIndex(p => algorithm.controls.every(c => p.params[c.key] === state.params[c.key]));
+    presets.value = current === -1 ? "custom" : String(current);
+    fields.forEach(f => f());
+    renderReverb();
+    change();
+  }
+  presets.onchange = () => {
+    state.params = { ...algorithm.presets[presets.selectedIndex].params };
+    refresh();
+  };
+  for (const control of algorithm.controls) {
+    const { key, label, options: choices } = control;
+    const field = document.createElement("label");
+    field.className = "field";
+    field.innerHTML = `<span>${label}</span>`;
+    const input = document.createElement(choices ? "select" : "input");
+    field.append(input);
+    if (choices) {
+      choices.forEach((choice, i) => input.add(new Option(choice, i)));
+      input.onchange = () => { state.params[key] = Number(input.value); refresh(); };
+      fields.push(() => { input.value = state.params[key]; });
+    } else {
+      const output = document.createElement("output");
+      field.append(output);
+      Object.assign(input, {type: "range", min: 0, max: 1000, step: 1});
+      input.oninput = () => { state.params[key] = fromFraction(control, input.value / 1000); refresh(); };
+      fields.push(() => {
+        const value = state.params[key];
+        input.value = Math.round(fraction(control, value) * 1000);
+        input.style.setProperty("--pct", `${Number(input.value) / 10}%`);
+        output.textContent = format(control, value);
+        input.setAttribute("aria-valuetext", output.textContent);
+      });
+    }
+    content.append(field);
+  }
+  refresh();
+};
