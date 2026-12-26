@@ -2,7 +2,10 @@
 
 Native Csound 7 opcodes for Ambisonic encoding, early reflections,
 reverberation, Doppler, multichannel mixing and output processing.
-Multichannel audio uses one-dimensional `a[]` arrays.
+Multichannel audio uses one-dimensional `a[]` arrays. Declare the dimensions
+on the left when creating an array, then pass the array by name in calls.
+The signatures below show all arguments. Optional trailing arguments can
+be omitted to use the documented defaults.
 
 ## Ambisonic encoders
 
@@ -11,9 +14,11 @@ Encode a mono signal into a three-dimensional Ambisonic sound field. Use
 accumulate into one caller-owned bus with `spatial_ambix_enc_mix`.
 
 ```csound
-aOut[] spatial_ambix_enc aSig, kAzimuth, kElevation, kOrder [, iFormat, iSmooth, iMaxOrder]
-spatial_ambix_enc_mix aBus[], aSig, kAzimuth, kElevation, kOrder [, iFormat, iSmooth, iMaxOrder]
+aOut[] = spatial_ambix_enc(aSig, kAzimuth, kElevation, kOrder, iFormat, iSmooth, iMaxOrder)
+spatial_ambix_enc_mix(aBus, aSig, kAzimuth, kElevation, kOrder, iFormat, iSmooth, iMaxOrder)
 ```
+
+Both calls accept optional `iFormat`, `iSmooth` and `iMaxOrder`.
 
 - Azimuth and elevation are in degrees. Zero azimuth faces front, +90° azimuth
   faces left, and +90° elevation points up.
@@ -40,29 +45,29 @@ of the sources. This example uses a four-channel orchestra output.
 
 ```csound
 nchnls = 4
-gaField[] init 4
+gaField[] = init(4)
 
 instr 1
-  aSig oscili 0.1, 440
-  kAzimuth line 0, p3, 180
-  spatial_ambix_enc_mix gaField, aSig, kAzimuth, 0, 1
+  aSig = oscili:a(0.1, 440)
+  kAzimuth = line:k(0, p3, 180)
+  spatial_ambix_enc_mix(gaField, aSig, kAzimuth, 0, 1)
 endin
 
 instr 2
-  out gaField
-  clear gaField
+  out(gaField)
+  clear(gaField)
 endin
 ```
 
 For a local first-order field, use
-`aField[] spatial_ambix_enc aSig, kAzimuth, 0, 1, 0, 1, 1`.
+`aField[] = spatial_ambix_enc(aSig, kAzimuth, 0, 1, 0, 1, 1)`.
 
 ## Reverb and matrix projection
 
 ```csound
-aWet[] spatial_global_reverb aSend, iFeedback, iModDepth, iCutoffHz
-spatial_matrix_mix aBus[], aInputs[], iMatrix[][]
-iMatrix[][] spatial_ambix_matrix iAzimuths[], iElevations[], iOrder [, iFormat]
+aWet[] = spatial_global_reverb(aSend, iFeedback, iModDepth, iCutoffHz)
+iMatrix[][] = spatial_ambix_matrix(iAzimuths, iElevations, iOrder, iFormat)
+spatial_matrix_mix(aBus, aInputs, iMatrix)
 ```
 
 `spatial_global_reverb` returns the 22 filtered wet delay lines in the order
@@ -82,26 +87,27 @@ array. Use the same local `ksmps` for both. Clear a shared bus after its last
 reader. Nonfinite source samples contribute silence.
 
 `spatial_ambix_matrix` builds that matrix from a pair of equally sized
-azimuth and elevation arrays in degrees. Its integer order and format use
-the same conventions as the encoder. A custom routing or speaker matrix can
-be supplied directly. For example, this stereo return averages alternate taps
-onto left and right. The output instrument can also mix in the dry sound.
+azimuth and elevation arrays in degrees. Its integer order and optional
+`iFormat` (default 0) use the same conventions as the encoder. You can also
+supply a custom routing or speaker matrix directly. This stereo return
+averages alternate taps onto left and right. The output instrument can
+also mix in the dry sound.
 
 ```csound
 nchnls = 2
 instr 1
-  aSend mpulse 0.25, 0
-  aWet[] spatial_global_reverb aSend, 0.7, 1, 5000
-  iStereo[][] init 2, 22
+  aSend = mpulse:a(0.25, 0)
+  aWet[] = spatial_global_reverb(aSend, 0.7, 1, 5000)
+  iStereo[][] = init(2, 22)
   iTap = 0
   while iTap < 22 do
     iStereo[iTap % 2][iTap] = 1 / 11
     iTap += 1
   od
-  aBus[] init 2
-  spatial_matrix_mix aBus, aWet, iStereo
-  out aBus
-  clear aBus
+  aBus[] = init(2)
+  spatial_matrix_mix(aBus, aWet, iStereo)
+  out(aBus)
+  clear(aBus)
 endin
 ```
 
@@ -112,9 +118,9 @@ at 3613. Other rates scale the 48 kHz delays and select distinct nearby primes.
 ## Audio bus mixing
 
 ```csound
-spatial_bus_mix aBus[], aSignal
-spatial_bus_mix aBus[], aInputs[]
-iThreads spatial_thread_count
+spatial_bus_mix(aBus, aSignal)
+spatial_bus_mix(aBus, aInputs)
+iThreads = spatial_thread_count()
 ```
 
 The mono form adds into channel zero. The array form adds channel for
@@ -129,9 +135,16 @@ at initialization.
 ## Shoebox early reflections
 
 ```csound
-spatial_early_ref_mix aBus[], aSig, kAzimuth, kElevation, kDistance, iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit, iOrder [, iMode, iFormat, iMaxDist]
-aTaps[], kAzimuths[] spatial_early_ref_taps aSig, kAzimuth, kElevation, kDistance, iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit [, iMode, iMaxDist]
+spatial_early_ref_mix(aBus, aSig, kAzimuth, kElevation, kDistance,
+    iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit, iOrder,
+    iMode, iFormat, iMaxDist)
+aTaps[], kAzimuths[] = spatial_early_ref_taps(aSig, kAzimuth, kElevation, kDistance,
+    iFront, iSide, iCeiling, iDamp, iHighDampHz, iLfBoost, iUnit,
+    iMode, iMaxDist)
 ```
+
+The mixer accepts optional `iMode`, `iFormat` and `iMaxDist`. The taps
+call accepts optional `iMode` and `iMaxDist`.
 
 The listener sits at the center of a rectangular room. The three wall
 distances are positive half-dimensions in room units, and `iUnit` is meters
@@ -176,8 +189,8 @@ python3 -B spatial/tests/check_reflections.py build/spatial/spatial.dylib --benc
 ## Cartesian coordinates
 
 ```csound
-iAzimuth, iElevation, iDistance spatial_xyz2aed iX, iY, iZ
-kAzimuth, kElevation, kDistance spatial_xyz2aed kX, kY, kZ
+iAzimuth, iElevation, iDistance = spatial_xyz2aed(iX, iY, iZ)
+kAzimuth, kElevation, kDistance = spatial_xyz2aed(kX, kY, kZ)
 ```
 
 Both rates use the same conversion. Positive X faces front, positive Y
@@ -195,8 +208,8 @@ azimuth wrap, near-axis coordinates, and an active source at the origin.
 ## Doppler opcodes
 
 ```csound
-aOut spatial_doppler aIn, kSourceM, kMicM, iSpeed, iSmoothHz, iMaxHistory
-aOut spatial_vdelayxw aIn, aDelaySeconds, iMaxDelay, iWidth [, iSkipInit]
+aOut = spatial_doppler(aIn, kSourceM, kMicM, iSpeed, iSmoothHz, iMaxHistory)
+aOut = spatial_vdelayxw(aIn, aDelaySeconds, iMaxDelay, iWidth, iSkipInit)
 ```
 
 `spatial_doppler` matches the smoothed linear path in Csound. Source and
@@ -212,8 +225,9 @@ and raises a performance error if it runs out of capacity.
 audio-rate delay in seconds and a maximum delay in seconds at init. The
 fractional write kernel uses two-lane SIMD in double-precision GCC or Clang
 builds on arm64 and SSE2 targets. Other builds and rings shorter than the
-window use the scalar kernel. A nonzero `iSkipInit` preserves previous
-state and window on reinit with the same buffer length.
+window use the scalar kernel. The optional `iSkipInit` defaults to 0.
+A nonzero value preserves previous state and window on reinit with the
+same buffer length.
 For delays shorter than half the window, early taps can wrap to the end
 of the ring, as in Csound's `vdelayxw`.
 
@@ -224,9 +238,9 @@ The fixture's typed Csound 7 UDO `ApplySpatialDoppler` dispatches on
 ## Distance filter and output utilities
 
 ```csound
-aOut spatial_distance_filter aIn, kCutoffHz
-spatial_dcblock2 aBus[], iChannels [, iOrder, iSkipInit]
-spatial_peak kPeaks[], aBus[], iChannels [, iOffset]
+aOut = spatial_distance_filter(aIn, kCutoffHz)
+spatial_dcblock2(aBus, iChannels, iOrder, iSkipInit)
+spatial_peak(kPeaks, aBus, iChannels, iOffset)
 ```
 
 `spatial_distance_filter` combines Csound's k-rate `butterlp` and
@@ -237,19 +251,21 @@ The fixture applies it after Doppler at `22000 * sqrt(kDrev)`, with
 
 `spatial_dcblock2` applies Csound's `dcblock2` to the first
 `iChannels` channels in place, with independent history for each channel.
+The optional `iOrder` and `iSkipInit` both default to 0.
 `iOrder=0` selects the scalar default of 128. A nonzero `iSkipInit` retains
 filter history across reinit when the effective order is unchanged. The
 filter writes zeros outside the active frames of the selected channels.
 
 `spatial_peak` updates the caller's running absolute peak for each of the
 first `iChannels` audio channels over the note's active frames. Write zeros to
-the relevant elements of `kPeaks[]` to reset them. `iOffset` selects the first
-destination index and defaults to zero. Both array opcodes accept up to 64 channels.
+the relevant elements of `kPeaks[]` to reset them. The optional `iOffset`
+selects the first destination index and defaults to zero. Both array opcodes
+accept up to 64 channels.
 
 ## Binaural convolution
 
 ```csound
-aStereo[] spatial_binaural aSpeakers[], iKernels[][], iHop
+aStereo[] = spatial_binaural(aSpeakers, iKernels, iHop)
 ```
 
 For `N` speaker feeds, supply `2 * N` FIR rows with a common tap count.

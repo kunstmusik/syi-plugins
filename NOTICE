@@ -1,0 +1,21 @@
+syi-plugins — reverb and juno60vcf
+Copyright Steven Yi
+
+The Apache-2.0 grant excludes the spatial plugin. Its redistribution
+rights remain unresolved. See LICENSE.md for the scope of the grant.
+
+These plugins use the Csound 7 module API. Csound and its SDK are separate
+software distributed under the GNU Lesser General Public License, version
+2.1 or later. Csound is provided without warranty. See LICENSES/LGPL-2.1.txt.
+
+Csound SDK credits include
+  csdl.h         Copyright (C) 2002 John ffitch
+  csound.h       Copyright (C) Csound Developers 2024
+  csoundCore.h   Copyright (C) 1991-2024 Barry Vercoe, John ffitch,
+                 Istvan Varga, V Lazzarini, S Yi
+  arrays.h       Copyright (C) 2011, 2017 John ffitch and Stephen Kyne
+
+The Csound host is installed separately. Use a compatible Csound 7 build
+with the same module API and sample precision, or rebuild these plugins
+against the headers for your modified host. Csound source and build
+instructions are available at https://github.com/csound/csound .

@@ -1,5 +1,8 @@
 # juno60vcf
 
+The [Apache-2.0 grant](../LICENSE.md) covers the native library, example
+and tests. The [research collection](research/README.md) is excluded.
+
 Csound 7 native opcode implementing a reduced Juno-60 VCF model: four buffered
 linear OTA stages, TPT integrators, and saturating nonlinear resonance feedback.
 Each instance owns its state and uses an internal polyphase half-band FIR
@@ -14,22 +17,39 @@ studies, measurement scripts/results and standalone reference voice fixtures.
 
 ## Opcode
 
+The last three arguments are optional. Cutoff, resonance and drive each
+accept audio- or control-rate signals. This call uses an audio-rate cutoff
+and control-rate resonance and drive.
+
 ```csound
-aOut = juno60vcf(aIn, xCutoff, xResonance, xDrive [, iFeedbackScale, iOversample, iWarmStart])
+aOut = juno60vcf(aIn, aCutoff, kResonance, kDrive, iFeedbackScale, iOversample, iWarmStart)
 ```
 
-- `aIn`: input audio; saturation levels follow the orchestra's `0dbfs`.
-- `xCutoff`: Hz, audio or control rate; clamped to
-  `0.1 .. 0.49*sr*iOversample` at the caller's sample rate. Pass the full cutoff
-  command; the opcode guards its internal Nyquist frequency.
-- `xResonance`: audio or control rate, clamped to `0 .. 1`. Self-oscillation
+- `aIn` supplies the audio. Saturation levels follow the orchestra's `0dbfs`.
+- `aCutoff` or `kCutoff` sets the frequency in Hz. Pass the full cutoff
+  command. The opcode clamps it to `0.1 .. 0.49*sr*iOversample` at the
+  caller's sample rate to protect its internal Nyquist limit.
+- `kResonance` or `aResonance` spans `0 .. 1`. Self-oscillation
   starts near 0.952 with the model's provisional feedback calibration.
-- `xDrive`: input gain, audio or control rate; negative values clamp to zero.
-- `iFeedbackScale`: saturation-level multiplier, default 1.
-- `iOversample`: 1, 2, or 4; omitted/0 selects 4. Use 2 to reduce CPU cost with
+- `kDrive` or `aDrive` sets the input gain. Negative values clamp to zero.
+- `iFeedbackScale` multiplies the saturation level and defaults to 1.
+- `iOversample` selects 1×, 2× or 4× oversampling. Omitting it or passing
+  0 selects 4×. Use 2 to reduce CPU cost with
   more aliasing at high cutoff, or 1 to disable internal oversampling.
-- `iWarmStart`: default 1. Initialize an unexcited filter above oscillation onset
-  near its settled oscillation state; use 0 for a cold start.
+- `iWarmStart` defaults to 1. This initializes an unexcited filter above
+  oscillation onset near its settled oscillation state. Use 0 for a cold start.
+
+For a cutoff sweep with the default oversampling and warm start, use the
+following inside an instrument. The [full example](examples/Juno60Native.csd)
+also exercises resonance, drive and self-oscillation.
+
+```csound
+aSource = vco2(0.15, 110)
+aCutoff = expseg:a(80, p3/2, 30000, p3/2, 80)
+aFiltered = juno60vcf(aSource, aCutoff, 0.55, 1)
+aOut = aFiltered * linen:a(0.35, 0.02, p3, 0.05)
+out(aOut, aOut)
+```
 
 K-rate controls are interpolated over each host block, and audio-rate controls
 are evaluated at the caller rate and held across the 2 or 4 oversampled

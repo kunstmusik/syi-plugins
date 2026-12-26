@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Check that research inputs, documentation and plugin paths are self-contained."""
 import ast
 import json

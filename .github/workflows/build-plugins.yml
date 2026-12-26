@@ -140,14 +140,21 @@ jobs:
           cmake --build build --config Release --parallel
           ctest --test-dir build -C Release --output-on-failure
 
-      - name: Stage plugins
-        if: github.event_name != 'pull_request'
+      - name: Stage and verify all three plugins and notices
         run: |
           cmake --install build --config Release --prefix stage
-          test -d stage/plugins
+          test -f stage/plugins/licenses/syi-plugins/LICENSES/Apache-2.0.txt
+          test -f stage/plugins/licenses/syi-plugins/LICENSES/LGPL-2.1.txt
+          test -f stage/plugins/licenses/syi-plugins/NOTICE
+          test -f stage/plugins/licenses/syi-plugins/LICENSE.md
+          for module in juno60vcf reverb spatial; do
+            test -f stage/plugins/$module.dylib || test -f stage/plugins/$module.so || test -f stage/plugins/$module.dll
+          done
           printf '%s\n' \
             "Plugin source commit $GITHUB_SHA" \
             "Built and tested with Csound 7.0 double samples at commit $CSOUND_REF" \
+            "Apache-2.0 covers reverb and juno60vcf. The included spatial plugin has unresolved redistribution rights." \
+            "See plugins/licenses/syi-plugins/LICENSE.md and NOTICE." \
             "Target $RUNNER_OS $RUNNER_ARCH" > stage/BUILD-INFO.txt
 
       - name: Upload plugin archive

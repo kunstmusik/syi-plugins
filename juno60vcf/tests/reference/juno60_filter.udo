@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /**
  * Reduced Juno-60 VCF model: four buffered OTA/240 pF stages and a
  * saturating BA662-style resonance path, discretized with TPT.

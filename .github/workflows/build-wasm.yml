@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Build browser plugins
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  wasm:
+    name: Csound 7 browser runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.13.1'
+          cache: npm
+          cache-dependency-path: wasm/package-lock.json
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+
+      - name: Install matching SDK and browser runtime
+        run: npm ci --prefix wasm --ignore-scripts
+      - name: Build and test Juno in isolation
+        run: |
+          npm --prefix wasm run build:juno
+          npm --prefix wasm run test:juno
+      - name: Build and test Juno, reverb and spatial together
+        run: |
+          npm --prefix wasm run build
+          cmp build-wasm/{juno,result}/lib/juno60vcf.wasm
+          npm --prefix wasm test
+      - name: Package and retest all three modules from the ZIP
+        run: npm --prefix wasm run stage
+      - name: Upload Juno, reverb, spatial and license notices
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build-wasm/syi-plugins-wasm-*.zip
+          archive: false
+          if-no-files-found: error

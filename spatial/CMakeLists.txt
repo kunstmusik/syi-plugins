@@ -1,20 +1,8 @@
-add_library(spatial MODULE
+syi_add_plugin(spatial Unspecified
   src/spatial.c src/reverb.c src/matrix.c src/reflections.c src/coordinates.c
   src/doppler.c src/vdelay.c src/distance.c src/output.c src/binaural.c)
-target_compile_features(spatial PRIVATE c_std_99)
-target_include_directories(spatial SYSTEM PRIVATE "${CSOUND_INCLUDE_DIR}")
-if(NOT MSVC)
-  target_compile_options(spatial PRIVATE -Wall -Wextra -Wpedantic)
-  target_link_libraries(spatial PRIVATE m)
-endif()
-set_target_properties(spatial PROPERTIES PREFIX "")
-if(APPLE)
-  set_target_properties(spatial PROPERTIES SUFFIX ".dylib")
-endif()
-
-install(TARGETS spatial
-  LIBRARY DESTINATION "${PLUGIN_INSTALL_DIR}"
-  RUNTIME DESTINATION "${PLUGIN_INSTALL_DIR}")
+target_sources(spatial PRIVATE ../common/stereo_convolution.c)
+target_include_directories(spatial PRIVATE ../common)
 
 if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)

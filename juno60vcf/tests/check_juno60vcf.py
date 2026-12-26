@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Compare the native filter to the UDO; optionally time 16 simultaneous voices."""
 import argparse
 import math

@@ -111,9 +111,9 @@ def bus_smoke(engine):
 
     # Exercise the cap without starting five Csound performance threads on a small runner.
     cap_source = source.read_text()
-    thread_query = "giThreads spatial_thread_count"
+    thread_query = "giThreads = spatial_thread_count()"
     assert cap_source.count(thread_query) == 1, "missing dense thread-count query"
-    cap_source = cap_source.replace(thread_query, "giThreads init 5", 1)
+    cap_source = cap_source.replace(thread_query, "giThreads = 5", 1)
     _, log = engine.run(cap_source, [*flags, "-j1", "--i-only", "--smacro:DENSE_WAVES=0"])
     assert "Dense bus groups: 4 (Csound threads: 5)" in log, log
 

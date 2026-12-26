@@ -1,0 +1,19 @@
+{
+  "name": "syi-plugins-wasm-build",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "mkdir -p ../build-wasm && nix-build -Q --out-link ../build-wasm/result",
+    "build:juno": "mkdir -p ../build-wasm && nix-build -Q --arg junoOnly true --out-link ../build-wasm/juno",
+    "test": "node --experimental-wasm-exnref --test tests/runtime.test.mjs",
+    "test:juno": "SYI_WASM_DIR=../build-wasm/juno/lib node --experimental-wasm-exnref --test --test-name-pattern=juno60vcf tests/runtime.test.mjs",
+    "stage": "python3 stage.py"
+  },
+  "devDependencies": {
+    "@csound/browser": "7.0.0",
+    "@csound/wasm-bin": "7.0.0"
+  }
+}

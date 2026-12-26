@@ -1,5 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.18)
 project(syi-plugins VERSION 0.1.0 LANGUAGES C)
+
+if(SYI_WASM)
+  include(wasm/SideModules.cmake)
+  return()
+endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -66,6 +72,32 @@ endif()
 message(STATUS "Csound ${CSOUND_API_VERSION}, ${CSOUND_SAMPLE_SIZE}-byte samples")
 message(STATUS "Opcode libraries will install to: ${PLUGIN_INSTALL_DIR}")
 
+# Each library declares its sources once. The WASI build supplies a different
+# target factory because a side module uses the executable linker.
+function(syi_add_plugin name component)
+  add_library(${name} MODULE ${ARGN})
+  target_compile_features(${name} PRIVATE c_std_99)
+  target_include_directories(${name} SYSTEM PRIVATE "${CSOUND_INCLUDE_DIR}")
+  if(NOT MSVC)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(${name} PRIVATE m)
+  endif()
+  set_target_properties(${name} PROPERTIES PREFIX "")
+  if(APPLE)
+    set_target_properties(${name} PROPERTIES SUFFIX ".dylib")
+  endif()
+  install(TARGETS ${name} COMPONENT ${component}
+    LIBRARY DESTINATION "${PLUGIN_INSTALL_DIR}"
+    RUNTIME DESTINATION "${PLUGIN_INSTALL_DIR}")
+endfunction()
+
 include(CTest)
 add_subdirectory(juno60vcf)
 add_subdirectory(spatial)
+add_subdirectory(reverb)
+
+# Keep the license scope and the SDK notices alongside installed modules.
+set(syi_licenses "${PLUGIN_INSTALL_DIR}/licenses/syi-plugins")
+install(FILES LICENSE.md NOTICE DESTINATION "${syi_licenses}" COMPONENT NonSpatial)
+install(FILES LICENSES/Apache-2.0.txt LICENSES/LGPL-2.1.txt
+        DESTINATION "${syi_licenses}/LICENSES" COMPONENT NonSpatial)

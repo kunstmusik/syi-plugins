@@ -247,12 +247,12 @@ seconds. See the
   - `Ambix_Encoding_High_Order_Blending_zak` (`L5825–6302`)
   - `FuMa_Encoding_2nd_3rd_Order_zak` (`L5353–5421`)
 - **Opcode interfaces**:
-  - `aOut[] spatial_ambix_enc aSig, kAzim, kElev, kOrder [, iFormat, iSmooth, iMaxOrder]`
+  - `aOut[] = spatial_ambix_enc(aSig, kAzim, kElev, kOrder, iFormat, iSmooth, iMaxOrder)`
     (overwrites `aOut[0..N-1]`)
-  - `spatial_ambix_enc_mix aBus[], aSig, kAzim, kElev, kOrder [, iFormat, iSmooth, iMaxOrder]`
+  - `spatial_ambix_enc_mix(aBus, aSig, kAzim, kElev, kOrder, iFormat, iSmooth, iMaxOrder)`
     (accumulates `+=` directly into `aBus[0..N-1]` — primary workhorse for
     per-grain encoding)
-  - Parameters:
+  - Both calls accept optional `iFormat`, `iSmooth` and `iMaxOrder`.
     - `kAzim`, `kElev`: degrees (matching UDOs), k-rate.
     - `kOrder`: `0 .. 7` (`iFormat = 0` ACN/SN3D, default) or `0 .. 3`
       (`iFormat = 1` FuMa). Fractional `kOrder` smoothly weights order `l` by

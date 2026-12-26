@@ -1,18 +1,40 @@
 # syi-plugins
 
-Native Csound opcode plugin libraries. Each library has its own directory,
-README, CMake target, source, examples, and tests.
+Csound 7 opcode libraries for native hosts and [WebAssembly](wasm/README.md).
+Each library has its own README, CMake target, source, examples and tests.
 
 | Library | Description | Csound |
 | --- | --- | --- |
 | [juno60vcf](juno60vcf/README.md) | Juno-60 four-pole lowpass filter with nonlinear resonance feedback | 7 |
+| [reverb](reverb/README.md) | Eight wet-only reverbs including three dark velvet noise variants, a plate, two halls, bloom and scattering feedback | 7 |
 | [spatial](spatial/README.md) | Ambisonic encoding, shoebox reflections, 22-tap reverb, Doppler, and multichannel output processing | 7 |
+
+## License
+
+The [Apache-2.0 grant](LICENSE.md) covers `reverb`, the shared DSP,
+`juno60vcf` and the listed supporting files. **Spatial and the Juno
+research collection are excluded.** See the [source audit](OPEN_SOURCE.md)
+for the spatial restrictions, SDK notices and unresolved rights questions.
+Native CI builds, tests and stages **all three** modules together. Its archive
+includes the licensing scope and notices in `plugins/licenses/syi-plugins/`.
+
+## Browser plugins
+
+The **Build browser plugins** workflow tests all three libraries with
+`@csound/browser` 7.0.0. Its downloadable ZIP contains `juno60vcf.wasm`,
+`reverb.wasm`, `spatial.wasm`, version information, checksums and notices.
+As in the native archive, **spatial is excluded from the Apache-2.0 grant
+and its redistribution rights remain unresolved.**
+
+See the [browser example](wasm/USAGE.md) to play a filtered noise burst
+through a plate, or [build and test the side modules](wasm/README.md)
+locally with Nix and Node.
 
 ## Build
 
-Requires CMake 3.18 or newer, a C compiler, and Csound 7 SDK headers matching
-the host's version and sample precision. Tests also require Python 3 and the
-Csound 7 executable; they use only Python's standard library.
+Native builds require CMake 3.18 or newer, a C compiler and Csound 7 SDK
+headers matching the host's version and sample precision. Tests also require
+Python 3 and the Csound 7 executable. They use only Python's standard library.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -42,6 +64,16 @@ directory, without `sudo`. The generator-independent equivalent is
 `cmake --build build --target install`; for a multi-configuration generator,
 add `--config Release`. To install an already built tree, use
 `cmake --install build` (with `--config Release` if needed).
+
+For just the two Apache-licensed modules and their notices, use
+`cmake --install build --component NonSpatial`. To stage them in a separate
+directory, configure a build with a relative plugin directory first.
+
+```sh
+cmake -S . -B build-stage -DPLUGIN_INSTALL_DIR=plugins
+cmake --build build-stage --target juno60vcf reverb --parallel
+cmake --install build-stage --component NonSpatial --prefix "$PWD/build-stage/stage"
+```
 
 Defaults follow Csound's loader, using the API version and sample precision
 from the selected SDK headers. For Csound 7.0:
@@ -79,6 +111,14 @@ Csound hosts after updating a plugin.
 ```text
 CMakeLists.txt
 README.md
+LICENSE.md
+LICENSES/
+NOTICE
+OPEN_SOURCE.md
+common/
+wasm/
+reverb/
+spatial/
 juno60vcf/
   CMakeLists.txt
   README.md
@@ -89,8 +129,9 @@ juno60vcf/
 
 To add a library, create a sibling directory with its own `README.md`,
 `CMakeLists.txt`, and `src/`, plus examples and tests as needed. Register it
-with `add_subdirectory(<library>)` in the top-level CMake file. Keep dependencies
-and target settings in the library's CMake file; `CSOUND_INCLUDE_DIR` and
-`BUILD_TESTING` are shared by the root build. Add `install(TARGETS <target>
-LIBRARY DESTINATION "${PLUGIN_INSTALL_DIR}" RUNTIME DESTINATION
-"${PLUGIN_INSTALL_DIR}")` for each library so it participates in `make install`.
+with `add_subdirectory(<library>)` in the top-level CMake file. Use
+`syi_add_plugin(<library> <component> <sources>...)` in the library's
+CMake file to define the target and its install rule. Choose the component
+according to the library's licensing scope. Keep tests under
+`if(BUILD_TESTING)`. For browser support also register the library in
+`wasm/SideModules.cmake` and include its sources in `wasm/default.nix`.

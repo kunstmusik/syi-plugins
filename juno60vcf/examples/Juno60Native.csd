@@ -3,6 +3,7 @@
 -odac -d -m0
 </CsOptions>
 <CsInstruments>
+; SPDX-License-Identifier: Apache-2.0
 sr = 48000
 ksmps = 32
 nchnls = 2

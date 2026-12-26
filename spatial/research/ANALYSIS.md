@@ -185,7 +185,7 @@ Native DSP opcodes alone will **not** eliminate all overhead in the generated CS
     - `a[]` arrays are first-class, reentrant, bounds-checked, thread/instance-safe, and allow multiple independent buses (e.g., direct bus vs early-reflection bus vs reverb bus) without global ZAK slot collisions (`0..63`, `70`).
     - Mixing into a shared global `gaAmbi[]` array (and reading/zeroing in `instr 32000`) eliminates up to 64 `zawm` + 64 `zar` opcode calls per k-cycle.
 - **Migration path for `SpatialGranulator`**:
-  - Start with pure `a[]` array opcodes (e.g., `spatial_ambix_enc_mix aBus[], aSig, kAzim, kElev, kOrder` or `aBus[] spatial_global_reverb aSend, ...`).
+  - Start with `a[]` array opcodes such as `spatial_ambix_enc_mix(aBus, aSig, kAzim, kElev, kOrder)` or `aWet[] = spatial_global_reverb(aSend, 0.7, 1, 5000)`.
   - During progressive porting in [fixtures/native.csd](fixtures/native.csd), thin Csound UDO wrappers (or `gaAmbi[]` <-> ZAK bridge code) can keep unmodified ZAK instruments working alongside native opcodes until `instr 32000` is also switched to `gaAmbi[]`.
 
 ---
