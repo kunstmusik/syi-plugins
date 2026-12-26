@@ -406,6 +406,7 @@ function setLoop(on) {
   if (!on) {
     clearTimeout(loopTimer);
     clearTimeout(gateTimer);
+    engine.stopPhrase();
     release("loop");
   }
 }
@@ -414,20 +415,27 @@ $("loop").onclick = async () => {
   const generation = ++loopGeneration;
   setLoop(!looping);
   if (!looping || !await startAudio() || !looping || generation !== loopGeneration) return;
-  const { steps, spacing, gate } = phrase;
+  const { steps, spacing, gate, lead } = phrase;
+  function playPass(once = false) {
+    engine.playPhrase(pitch(0), once);
+    loopTimer = setTimeout(() => step(0), lead);
+  }
+  // Csound times the notes. Browser timers only light the keys and
+  // request another pass during the rest at the end of the phrase.
   function step(i) {
     if (!looping) return;
     const index = steps[i];
     held.set("loop", index);
-    sound(index);
+    keys[index].classList.add("active");
+    display.play(engine.analyser);
     const last = i === steps.length - 1;
     gateTimer = setTimeout(() => {
       release("loop");
       if (last && $("mode").value === "once") setLoop(false);
     }, gate);
-    loopTimer = setTimeout(() => step((i + 1) % steps.length), last ? 1575 : spacing);
+    loopTimer = last ? setTimeout(playPass, 1575 - lead) : setTimeout(() => step(i + 1), spacing);
   }
-  step(0);
+  playPass($("mode").value === "once");
 };
 function stopAll() {
   setLoop(false);

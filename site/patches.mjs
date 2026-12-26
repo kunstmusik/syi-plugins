@@ -8,7 +8,7 @@ export const sources = [
 ];
 
 // The player and the wet-level measurements use the same eight-note gesture.
-export const phrase = { steps: [0, 7, 12, 15, 19, 14, 7, 10], spacing: 325, gate: 255 };
+export const phrase = { steps: [0, 7, 12, 15, 19, 14, 7, 10], lead: 250, spacing: 325, gate: 255 };
 export const filterControls = [
   { key: "cutoff", label: "Cutoff", min: 40, max: 18000, log: true, step: 1, value: 2400, unit: "Hz" },
   { key: "resonance", label: "Resonance", min: 0, max: .94, step: .01, value: .35 },

@@ -106,6 +106,20 @@ test("play the Csound instrument under a project URL", async t => {
   await page.waitForFunction(() => window.hasSignal());
   await page.keyboard.up("z");
   await page.waitForFunction(() => !window.hasSignal());
+  // Stop halfway through the first note. No queued note should retrigger
+  // during the following three beats with the reverb bypassed.
+  await page.click("#loop");
+  await page.waitForFunction(() => window.hasSignal());
+  await page.click("#loop");
+  await page.waitForFunction(() => !window.hasSignal());
+  assert.ok(await page.evaluate(async () => {
+    const end = window.audioSeconds() + 1;
+    while (window.audioSeconds() < end) {
+      if (window.hasSignal()) return false;
+      await new Promise(requestAnimationFrame);
+    }
+    return true;
+  }), "queued note played after Stop");
   await page.click("#reverb-on");
 
   const cutoff = page.getByRole("slider", { name: "Cutoff" });
@@ -184,6 +198,12 @@ test("play the Csound instrument under a project URL", async t => {
   await page.waitForSelector('#loop[aria-pressed="false"]');
   assert.equal(await page.locator("#keybed .active").count(), 0);
   await page.waitForFunction(() => window.hasSignal());
+  // Switch after note-off. B should already have a tail of its own.
+  await page.click("#listen-b");
+  const afterFade = await page.evaluate(() => window.audioSeconds() + .2);
+  await page.waitForFunction(t => window.audioSeconds() >= t, afterFade);
+  assert.ok(await page.evaluate(() => window.hasSignal()), "missing reverbsc tail");
+  await page.click("#listen-a");
   await page.click("#reset-verb");
   assert.equal(await preDelay.getAttribute("aria-valuenow"), "0");
 

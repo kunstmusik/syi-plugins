@@ -90,7 +90,12 @@ ${tables.join("\n")}
 
 instr 10
   iHz = cpsmidinn(p4)
-  iSource = p5
+  iSource = chnget:i("source")
+  ; Manual notes use token zero. Stop also silences notes queued for later.
+  kTransport = chnget:k("transport")
+  if p5 != 0 && p5 != kTransport then
+    turnoff()
+  endif
   iPan = .5 + ((p4 % 11) - 5) * .035
   if iSource == 0 then
     aShape = expon:a(1, .74, .003)
@@ -183,19 +188,23 @@ function settings(state) {
   return { verb, params };
 }
 
+function phraseEvents(baseNote, token) {
+  return phrase.steps.map((offset, i) =>
+    `i10 ${(phrase.lead + i * phrase.spacing) / 1000} ${phrase.gate / 1000} ${baseNote + offset} ${token}`);
+}
+
 // Render one complete phrase with a preroll, measuring both sides before
 // pre-delay, mix, master gain or the output saturator. No user audio is read.
 export function measurementScore(state, sampleRate) {
   const { verb, params } = settings(state);
   const source = sources.findIndex(s => s.id === state.source);
   const channels = {
-    cutoff: state.cutoff, resonance: state.resonance, drive: state.drive, filter: Number(state.filter),
+    source, cutoff: state.cutoff, resonance: state.resonance, drive: state.drive, filter: Number(state.filter),
     [verb.channel("trim")]: state.trim ?? 1,
   };
   for (const key of verb.live) channels[verb.channel(key)] = params[key];
   const args = verb.init.map(key => params[key]);
-  const events = phrase.steps.map((offset, i) =>
-    `i10 ${.25 + i * phrase.spacing / 1000} ${phrase.gate / 1000} ${12 * (state.octave + 1) + offset} ${source}`);
+  const events = phraseEvents(12 * (state.octave + 1), 0);
   const score = [`i${verb.number} 0 -1 ${state.trim ?? 1} ${args.join(" ")}`, "i91 0 -1", ...events, "f0 z"].join("\n");
   const output = `instr 91
   out(${verb.bus}L, ${verb.bus}R, gaSendL, gaSendR)
@@ -255,7 +264,7 @@ export function createEngine(onSampleRate) {
   let ready = false;
   let voiceSequence = 0;
   let verbSequence = 0;
-  let selectedSource = 0;
+  let phraseSequence = 0;
   const slots = [{}, {}];
   const voices = new Map();
   const controls = new Map();
@@ -275,9 +284,9 @@ export function createEngine(onSampleRate) {
     event(`i -${id} 0 0`);
   }
 
-  function applyReturn(slot) {
+  function applyReturn(slot, restart = false) {
     const { verb, key, args } = slot.pending;
-    if (slot.active?.key === key) return;
+    if (!restart && slot.active?.key === key) return;
     if (slot.active) stopNote(slot.active.id);
     const id = `${verb.number}.${String(++verbSequence).padStart(8, "0")}`;
     event(`i ${id} 0 -1 ${controls.get(verb.channel("trim"))} ${args.join(" ")}`);
@@ -286,7 +295,7 @@ export function createEngine(onSampleRate) {
 
   function update(state) {
     if (!ready) return;
-    selectedSource = Math.max(0, sources.findIndex(source => source.id === state.source));
+    setChannel("source", Math.max(0, sources.findIndex(source => source.id === state.source)));
     setChannel("cutoff", clamp(state.cutoff, 20, context.sampleRate * .48, 2400));
     setChannel("resonance", clamp(state.resonance, 0, 1, .35));
     setChannel("drive", clamp(state.drive, 0, 4, 1.25));
@@ -386,13 +395,25 @@ export function createEngine(onSampleRate) {
       return starting;
     },
     update,
+    playPhrase(baseNote, once) {
+      // A new one-shot starts the modulation phases together. Repeats of
+      // the loop and A/B changes always leave both returns ringing.
+      if (once && (phraseSequence || voiceSequence) && !voices.size) {
+        for (const slot of slots) applyReturn(slot, true);
+      }
+      setChannel("transport", ++phraseSequence);
+      for (const line of phraseEvents(baseNote, phraseSequence)) event(line);
+    },
+    stopPhrase() {
+      if (ready) setChannel("transport", 0);
+    },
     noteOn(midi) {
       if (!ready || !Number.isInteger(midi) || midi < 0 || midi > 127) return;
       noteOff(midi);
       if (voices.size >= maxVoices) noteOff(voices.keys().next().value);
       const id = `10.${String(++voiceSequence).padStart(8, "0")}`;
       voices.set(midi, id);
-      event(`i ${id} 0 -1 ${midi} ${selectedSource}`);
+      event(`i ${id} 0 -1 ${midi} 0`);
     },
     noteOff,
     silence() {
