@@ -7,6 +7,17 @@ export const sources = [
   { id: "percussion", label: "Percussion" },
 ];
 
+// The player and the wet-level measurements use the same eight-note gesture.
+export const phrase = { steps: [0, 7, 12, 15, 19, 14, 7, 10], spacing: 325, gate: 255 };
+export const filterControls = [
+  { key: "cutoff", label: "Cutoff", min: 40, max: 18000, log: true, step: 1, value: 2400, unit: "Hz" },
+  { key: "resonance", label: "Resonance", min: 0, max: .94, step: .01, value: .35 },
+  { key: "drive", label: "Drive", min: .1, max: 4, step: .01, value: 1.25, unit: "×" },
+];
+export const referenceInput = {
+  octave: 3, filter: true, ...Object.fromEntries(filterControls.map(c => [c.key, c.value])),
+};
+
 function dial(key, label, min = 0, max = 1, step = .01, unit = "", log = false) {
   return { key, label, min, max, step, unit, log };
 }
@@ -115,5 +126,14 @@ export const algorithms = [
     ["Focused", 1, 3200, .4, 53, 0, 1, 1],
     ["Panorama", 2.4, 2600, 6.7, 34, 1, 3, 1],
     ["Long tail", 9, 2200, 1.7, 101, 0, 0, 0],
+  ]),
+  patch("reverbsc", "reverbsc", "Csound’s built-in eight-delay reverb. Feedback sets the length, cutoff darkens the repeats and pitch controls the random delay modulation.", [
+    dial("feedback", "Feedback", .1, .99), dial("cutoff", "Hi-cut", 200, 20000, 1, "Hz", true),
+    dial("pitch", "Pitch", 0, 4, .01, "×"),
+  ], [
+    ["Reference", .8, 12000, 1],
+    ["Small room", .6, 8500, .25],
+    ["Dark hall", .9, 4300, .6],
+    ["Long tail", .97, 11000, 1],
   ]),
 ];

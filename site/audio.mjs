@@ -1,42 +1,49 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { algorithms, sources } from "./patches.mjs";
+import { algorithms, phrase, sources } from "./patches.mjs";
 
-const runtime = "https://cdn.jsdelivr.net/npm/@csound/browser@7.0.0/dist/csound.js";
-const plugins = ["juno60vcf", "reverb"].map(name => new URL(`./plugins/${name}.wasm`, import.meta.url).href);
+export const runtime = "https://cdn.jsdelivr.net/npm/@csound/browser@7.0.0/dist/csound.js";
+export const plugins = ["juno60vcf", "reverb"].map(name => new URL(`./plugins/${name}.wasm`, import.meta.url).href);
 const maxVoices = 16;
 
 // Argument order follows the plugin APIs. An asterisk marks values read at
 // init time, which require a new return instance when the setting changes.
 const effects = {
-  lushhall: { args: ["rt60", "bass", "high", "rate", "depth", "*size", "color"], gain: 1.6 },
-  wanderhall: { args: ["rt60", "damping", "spin", "wander", "shape", "spread", "*size", "color"], gain: 1.8 },
-  dplate: { args: ["decay", "damping", "bandwidth", "diffusion", "depth", "color"], gain: 1.4, mono: true },
-  bloomverb: { args: ["rt60", "attack", "diffusion", "rate", "depth", "color"], gain: 1.4 },
-  scatterverb: { args: ["rt60", "high", "motion", "*size"], gain: .9 },
-  dvnverb: { args: ["*seconds", "*density", "*brightness", "*seed"], gain: .17, mono: true },
-  edvnverb: { args: ["*seconds", "gainTable", "toneTable", "*density", "*seed"], gain: .65, mono: true },
-  bdvnverb: { args: ["*seconds", "gainTable", "toneTable", "*density", "*seed", "*width", "*mode"], gain: .65, mono: true },
+  lushhall: { args: ["rt60", "bass", "high", "rate", "depth", "*size", "color"] },
+  wanderhall: { args: ["rt60", "damping", "spin", "wander", "shape", "spread", "*size", "color"] },
+  dplate: { args: ["decay", "damping", "bandwidth", "diffusion", "depth", "color"], mono: true },
+  bloomverb: { args: ["rt60", "attack", "diffusion", "rate", "depth", "color"] },
+  scatterverb: { args: ["rt60", "high", "motion", "*size"] },
+  dvnverb: { args: ["*seconds", "*density", "*brightness", "*seed"], mono: true },
+  edvnverb: { args: ["*seconds", "gainTable", "toneTable", "*density", "*seed"], mono: true },
+  bdvnverb: { args: ["*seconds", "gainTable", "toneTable", "*density", "*seed", "*width", "*mode"], mono: true },
+  reverbsc: { args: ["feedback", "cutoff", "sr", "*pitch"] },
 };
 
 const returns = algorithms.map((patch, index) => {
   const effect = effects[patch.id];
   const init = effect.args.filter(key => key.startsWith("*")).map(key => key.slice(1));
   if (effect.args.includes("gainTable")) init.push("contour", "tone");
-  const live = effect.args.filter(key => !key.startsWith("*") && !key.endsWith("Table"));
+  const live = effect.args.filter(key => key !== "sr" && !key.startsWith("*") && !key.endsWith("Table"));
   const channel = key => `${patch.id}_${key}`;
-  const call = effect.args.map(key => key.startsWith("*") ? `i${key.slice(1)}` : live.includes(key) ? `k${key}` : `i${key}`);
+  const call = effect.args.map(key => {
+    if (key === "sr") return key;
+    if (key === "cutoff") return "min(kcutoff, sr * .49)";
+    return live.includes(key) ? `k${key}` : `i${key.replace(/^\*/, "")}`;
+  });
+  const bus = patch.id === "reverbsc" ? "gaRef" : "gaWet";
   const inputs = effect.mono ? "(gaSendL + gaSendR) * .5" : "gaSendL, gaSendR";
   return {
-    ...patch, effect, number: index + 30, init, live, channel,
+    ...patch, effect, number: index + 30, init, live, channel, bus,
     instrument: `instr ${index + 30}
-  ${init.map((key, i) => `i${key} = p${i + 4}`).join("\n  ")}
+  ${init.map((key, i) => `i${key} = p${i + 5}`).join("\n  ")}
   ${live.map(key => `k${key} = chnget:k("${channel(key)}")`).join("\n  ")}
   ${init.includes("contour") ? "igainTable = 100 + icontour\n  itoneTable = 110 + itone" : ""}
   aLeft, aRight = ${patch.id}(${inputs}, ${call.join(", ")})
   aFade = linsegr:a(0, .065, 1, .09, 0)
-  gaWetL += aLeft * aFade * ${effect.gain}
-  gaWetR += aRight * aFade * ${effect.gain}
+  kTrim = portk:k(chnget:k("${channel("trim")}"), .02, p4)
+  ${bus}L += aLeft * aFade * kTrim
+  ${bus}R += aRight * aFade * kTrim
 endin`,
   };
 });
@@ -52,15 +59,21 @@ const tables = [
   "giRising = ftgen(113, 0, 128, -7, .15, 128, .95)",
 ];
 
-function orchestra(sampleRate) {
+// Each return owns its pre-delay buffer so switching A/B is immediate
+// even when the gap before the first reflection is half a second.
+function delayed(bus) {
+  return `vdelay3:a(${bus}, kA, 501) * (1-aBlend) + vdelay3:a(${bus}, kB, 501) * aBlend`;
+}
+
+function orchestra(sampleRate, measurement) {
   return `<CsoundSynthesizer>
 <CsOptions>
--odac -d -m0
+${measurement ? "-n" : "-odac"} -d -m0
 </CsOptions>
 <CsInstruments>
 sr = ${sampleRate}
 ksmps = 32
-nchnls = 2
+nchnls = ${measurement ? 4 : 2}
 nchnls_i = 0
 0dbfs = 1
 gaVoiceL = init(0)
@@ -69,6 +82,8 @@ gaSendL = init(0)
 gaSendR = init(0)
 gaWetL = init(0)
 gaWetR = init(0)
+gaRefL = init(0)
+gaRefR = init(0)
 
 ; EDVN and BDVN shapes span the full response age.
 ${tables.join("\n")}
@@ -134,17 +149,23 @@ instr 90
   kBlend = limit:k(kBlend + kDirection / (.012 * kr), 0, 1)
   aBlend = interp:a(kBlend)
   ; Leave a guard millisecond so a 500 ms tap cannot wrap to zero.
-  aReturnL = vdelay3:a(gaWetL, kA, 501) * (1-aBlend) + vdelay3:a(gaWetL, kB, 501) * aBlend
-  aReturnR = vdelay3:a(gaWetR, kA, 501) * (1-aBlend) + vdelay3:a(gaWetR, kB, 501) * aBlend
+  aWetL = ${delayed("gaWetL")}
+  aWetR = ${delayed("gaWetR")}
+  aRefL = ${delayed("gaRefL")}
+  aRefR = ${delayed("gaRefR")}
+  aReference = interp:a(portk:k(chnget:k("reference"), .008, p6))
+  aReturnL = aWetL + (aRefL - aWetL) * aReference
+  aReturnR = aWetR + (aRefR - aWetR) * aReference
   aLeft = gaSendL * sqrt(1 - kWet) + aReturnL * sqrt(kWet)
   aRight = gaSendR * sqrt(1 - kWet) + aReturnR * sqrt(kWet)
   out(.85 * tanh(aLeft * kLevel), .85 * tanh(aRight * kLevel))
-  clear(gaWetL, gaWetR)
+  clear(gaWetL, gaWetR, gaRefL, gaRefR)
 endin
+${measurement?.output ?? ""}
 </CsInstruments>
 <CsScore>
 i20 0 -1
-f0 z
+${measurement?.score ?? "f0 z"}
 </CsScore>
 </CsoundSynthesizer>`;
 }
@@ -160,6 +181,27 @@ function settings(state) {
     return [control.key, control.step === 1 ? Math.round(value) : value];
   }));
   return { verb, params };
+}
+
+// Render one complete phrase with a preroll, measuring both sides before
+// pre-delay, mix, master gain or the output saturator. No user audio is read.
+export function measurementScore(state, sampleRate) {
+  const { verb, params } = settings(state);
+  const source = sources.findIndex(s => s.id === state.source);
+  const channels = {
+    cutoff: state.cutoff, resonance: state.resonance, drive: state.drive, filter: Number(state.filter),
+    [verb.channel("trim")]: state.trim ?? 1,
+  };
+  for (const key of verb.live) channels[verb.channel(key)] = params[key];
+  const args = verb.init.map(key => params[key]);
+  const events = phrase.steps.map((offset, i) =>
+    `i10 ${.25 + i * phrase.spacing / 1000} ${phrase.gate / 1000} ${12 * (state.octave + 1) + offset} ${source}`);
+  const score = [`i${verb.number} 0 -1 ${state.trim ?? 1} ${args.join(" ")}`, "i91 0 -1", ...events, "f0 z"].join("\n");
+  const output = `instr 91
+  out(${verb.bus}L, ${verb.bus}R, gaSendL, gaSendR)
+  clear(${verb.bus}L, ${verb.bus}R)
+endin`;
+  return { csd: orchestra(sampleRate, { score, output }), channels };
 }
 
 export function exampleCode(state) {
@@ -181,6 +223,8 @@ export function exampleCode(state) {
   }
   if (state.reverb) {
     const args = effect.args.map(key => {
+      if (key === "sr") return "sr";
+      if (key === "cutoff") return `min(${params.cutoff}, sr * .49)`;
       if (key === "gainTable") return tables[params.contour].split(" ")[0];
       if (key === "toneTable") return tables[4 + params.tone].split(" ")[0];
       return params[key.replace(/^\*/, "")];
@@ -192,9 +236,9 @@ export function exampleCode(state) {
       lines.push(`iPreDelay = ${ms} / 1000`);
       lines.push("aWetL = delay:a(aWetL, iPreDelay)", "aWetR = delay:a(aWetR, iPreDelay)");
     }
-    lines.push(`iMix = ${state.mix}`);
+    lines.push(`iWetTrim = ${state.trim ?? 1}`, `iMix = ${state.mix}`);
     for (const side of ["L", "R"]) {
-      lines.push(`a${side} = aSend * sqrt(1 - iMix) + aWet${side} * ${effect.gain} * sqrt(iMix)`);
+      lines.push(`a${side} = aSend * sqrt(1 - iMix) + aWet${side} * iWetTrim * sqrt(iMix)`);
     }
   } else {
     lines.push("aL = aSend", "aR = aSend");
@@ -203,7 +247,7 @@ export function exampleCode(state) {
   return lines.join("\n");
 }
 
-export function createEngine() {
+export function createEngine(onSampleRate) {
   let csound;
   let context;
   let analyser;
@@ -212,9 +256,7 @@ export function createEngine() {
   let voiceSequence = 0;
   let verbSequence = 0;
   let selectedSource = 0;
-  let currentReturn;
-  let pendingReturn;
-  let returnTimer;
+  const slots = [{}, {}];
   const voices = new Map();
   const controls = new Map();
 
@@ -233,13 +275,13 @@ export function createEngine() {
     event(`i -${id} 0 0`);
   }
 
-  function applyReturn() {
-    const { verb, key, args } = pendingReturn;
-    if (currentReturn?.key === key) return;
-    if (currentReturn) stopNote(currentReturn.id);
+  function applyReturn(slot) {
+    const { verb, key, args } = slot.pending;
+    if (slot.active?.key === key) return;
+    if (slot.active) stopNote(slot.active.id);
     const id = `${verb.number}.${String(++verbSequence).padStart(8, "0")}`;
-    event(`i ${id} 0 -1 ${args.join(" ")}`);
-    currentReturn = { id, key, verb };
+    event(`i ${id} 0 -1 ${controls.get(verb.channel("trim"))} ${args.join(" ")}`);
+    slot.active = { id, key, verb };
   }
 
   function update(state) {
@@ -253,29 +295,36 @@ export function createEngine() {
     setChannel("reverb", Number(Boolean(state.reverb)));
     setChannel("mix", clamp(state.mix, 0, 1, .35));
     setChannel("preDelay", clamp(state.preDelay, 0, 500, 0));
+    setChannel("reference", Number(state.algorithm === "reverbsc"));
+    updateReturn(slots[0], state.a);
+    updateReturn(slots[1], state.b);
+  }
 
+  function updateReturn(slot, state) {
     const { verb, params } = settings(state);
+    setChannel(verb.channel("trim"), state.trim);
     verb.live.forEach(key => setChannel(verb.channel(key), params[key]));
     const args = verb.init.map(key => params[key]);
     const key = [verb.id, ...args].join(" ");
-    if (pendingReturn?.key === key) return;
+    if (slot.pending?.key === key) return;
 
-    pendingReturn = { verb, key, args };
-    clearTimeout(returnTimer);
+    slot.pending = { verb, key, args };
+    clearTimeout(slot.timer);
     // Convolution and tank size allocate at init. Batch slider events into a
     // single replacement while letting algorithm changes respond immediately.
-    if (currentReturn?.verb === verb) {
-      returnTimer = setTimeout(() => { if (ready) applyReturn(); }, 150);
+    if (slot.active?.verb === verb) {
+      slot.timer = setTimeout(() => { if (ready) applyReturn(slot); }, 150);
     } else {
-      applyReturn();
+      applyReturn(slot);
     }
   }
 
   async function releaseResources() {
     ready = false;
-    clearTimeout(returnTimer);
-    currentReturn = undefined;
-    pendingReturn = undefined;
+    for (const slot of slots) {
+      clearTimeout(slot.timer);
+      slot.active = slot.pending = undefined;
+    }
     controls.clear();
     voices.clear();
     analyser?.disconnect();
@@ -294,6 +343,7 @@ export function createEngine() {
     if (!AudioContextClass) throw new Error("Web Audio is unavailable in this browser.");
     try {
       context = new AudioContextClass({ latencyHint: "interactive" });
+      onSampleRate(context.sampleRate);
       // Resume before importing the host so this call uses the play gesture.
       const resumed = context.resume();
       const [{ Csound }] = await Promise.all([import(runtime), resumed]);
@@ -311,7 +361,7 @@ export function createEngine() {
       update(state);
       // Seed the mixer after its control channels are ready. A cold start at
       // 100% wet must stay silent until the first delayed reflections arrive.
-      event(`i 90 0 -1 ${controls.get("mix") * controls.get("reverb")} ${controls.get("preDelay")}`);
+      event(`i 90 0 -1 ${controls.get("mix") * controls.get("reverb")} ${controls.get("preDelay")} ${controls.get("reference")}`);
     } catch (error) {
       await releaseResources().catch(console.error);
       throw error;

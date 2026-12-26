@@ -116,9 +116,34 @@ test("play the Csound instrument under a project URL", async t => {
 
   await page.click("#loop");
   await page.waitForSelector('#loop[aria-pressed="true"]');
+  // Keep the chosen patch sounding on A, and independently edit B.
+  await page.getByRole("slider", { name: "Decay" }).press("ArrowRight");
+  const edited = await page.getByRole("slider", { name: "Decay" }).getAttribute("aria-valuenow");
+  await page.click("#listen-b");
+  assert.equal(await page.inputValue("#algorithm"), "reverbsc");
+  const feedback = page.getByRole("slider", { name: "Feedback" });
+  await feedback.press("ArrowRight");
+  assert.equal(await feedback.getAttribute("aria-valuenow"), "0.81");
+  await page.click("#match");
+  await page.waitForSelector('#match[data-matched="true"]');
+  await page.click("#show-code");
+  const reference = await page.locator("dialog[open] pre").innerText();
+  assert.match(reference, /reverbsc\(aSend, aSend, 0\.81, min\(12000, sr \* \.49\), sr, 1\)/);
+  assert.match(reference, /iWetTrim = 0\.\d+/);
+  await page.click("#close-panel");
+  await page.click("#listen-a");
+  assert.equal(await page.inputValue("#algorithm"), "lushhall");
+  assert.equal(await page.getByRole("slider", { name: "Decay" }).getAttribute("aria-valuenow"), edited);
+  await page.click("#listen-b");
+  assert.equal(await feedback.getAttribute("aria-valuenow"), "0.81");
+  assert.equal(await page.getAttribute("#match", "data-matched"), "true");
+  await page.click("#reset-verb");
+  await page.click("#listen-a");
+  await page.click("#reset-verb");
   for (const { id } of algorithms) {
     await page.selectOption("#algorithm", id);
     assert.equal(await page.inputValue("#algorithm"), id);
+    assert.equal(await page.getAttribute("#match", "data-matched"), "true");
   }
   for (const id of ["filter-on", "reverb-on"]) {
     const toggle = page.locator(`#${id}[role=switch]`);

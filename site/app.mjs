@@ -1,26 +1,91 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createEngine, exampleCode } from "./audio.mjs";
-import { algorithms, sources } from "./patches.mjs";
+import { algorithms, filterControls, phrase, referenceInput, sources } from "./patches.mjs";
+import { trims } from "./trims.mjs";
 import { createDisplay } from "./display.mjs";
 
 const $ = id => document.getElementById(id);
-const engine = createEngine();
+let sampleRate = 48000;
+const engine = createEngine(rate => { sampleRate = rate; change(); });
 const display = createDisplay($("scope"));
-const filterControls = [
-  { key: "cutoff", label: "Cutoff", min: 40, max: 18000, log: true, step: 1, value: 2400, unit: "Hz" },
-  { key: "resonance", label: "Resonance", min: 0, max: .94, step: .01, value: .35 },
-  { key: "drive", label: "Drive", min: .1, max: 4, step: .01, value: 1.25, unit: "×" },
-];
 const mix = { key: "mix", label: "Mix", min: 0, max: 1, step: .01, value: .35 };
 const preDelay = { key: "preDelay", label: "Pre-delay", min: 0, max: 500, step: 1, unit: "ms", value: 0 };
 let algorithm = algorithms[0];
+const selections = Object.fromEntries(algorithms.map(a => [a.id, {
+  algorithm: a.id, params: { ...a.presets[0].params }, trim: 1,
+}]));
 const state = {
-  source: sources[0].id, volume: .65, filter: true, reverb: true, mix: mix.value, preDelay: preDelay.value,
-  ...Object.fromEntries(filterControls.map(c => [c.key, c.value])),
-  algorithm: algorithm.id, params: { ...algorithm.presets[0].params },
+  ...referenceInput,
+  source: sources[0].id, volume: .65, reverb: true, mix: mix.value, preDelay: preDelay.value,
+  algorithm: algorithm.id, a: selections[algorithm.id], b: selections.reverbsc,
+  get params() { return selections[this.algorithm].params; },
+  set params(values) { selections[this.algorithm].params = values; },
+};
+
+const measured = new Map();
+let worker, pending = [];
+function presetIndex(patch, params) {
+  return patch.presets.findIndex(p => patch.controls.every(c => p.params[c.key] === params[c.key]));
+}
+
+function refreshTrims() {
+  const { source, filter, cutoff, resonance, drive, octave } = state;
+  const standard = Object.keys(referenceInput).every(key => state[key] === referenceInput[key]);
+  const column = sources.findIndex(s => s.id === source);
+  const needed = [];
+  for (const voice of [state.a, state.b]) {
+    const { algorithm: id, params } = voice;
+    const index = presetIndex(algorithms.find(a => a.id === id), params);
+    if (index >= 0 && standard && trims[sampleRate]) {
+      voice.trim = trims[sampleRate][id][index][column];
+    } else {
+      const probe = { algorithm: id, params, source, filter, cutoff, resonance, drive, octave };
+      const key = JSON.stringify([sampleRate, probe]);
+      if (measured.has(key)) voice.trim = measured.get(key);
+      else {
+        // Keep the last measured trim during edits. Never follow live note levels.
+        if (index >= 0) voice.trim = (trims[sampleRate] ?? trims[48000])[id][index][column];
+        needed.push({ key, probe });
+      }
+    }
+  }
+  if (worker && (needed.length !== pending.length || needed.some((p, i) => p.key !== pending[i].key))) {
+    worker.terminate();
+    worker = null;
+  }
+  pending = needed;
+  const matched = !pending.length;
+  const button = $("match");
+  button.dataset.matched = matched;
+  button.textContent = matched ? "Wet matched" : worker ? "Matching…" : "Match wet levels";
+  button.disabled = matched || !!worker;
+  button.title = matched ? "Same stereo wet energy for the eight-note phrase" : "Measure this phrase and match the two returns";
+}
+
+$("match").onclick = async () => {
+  // An audio gesture reveals the actual device rate, including before the first note.
+  if (!await startAudio() || !pending.length || worker) return;
+  worker = new Worker(new URL("./match-worker.mjs", import.meta.url), { type: "module" });
+  worker.onmessage = ({ data }) => {
+    if (data.error) return worker.onerror(data);
+    for (const [key, trim] of data.result) measured.set(key, trim);
+    worker.terminate();
+    worker = null;
+    change();
+  };
+  worker.onerror = error => {
+    console.error(error.message ?? error.error);
+    worker.terminate();
+    worker = null;
+    refreshTrims();
+    $("match").textContent = "Retry match";
+  };
+  worker.postMessage({ sampleRate, pending });
+  refreshTrims();
 };
 
 function change() {
+  refreshTrims();
   engine.update(state);
   display.update(state);
 }
@@ -31,13 +96,23 @@ function options(select, items) {
 options($("source"), sources);
 $("source").onchange = e => { state.source = e.target.value; change(); };
 options($("algorithm"), algorithms);
-$("algorithm").onchange = e => {
-  algorithm = algorithms.find(a => a.id === e.target.value);
+function listen(id) {
+  algorithm = algorithms.find(a => a.id === id);
+  const reference = id === "reverbsc";
+  if (!reference) {
+    state.a = selections[id];
+    $("listen-a").querySelector("span").textContent = algorithm.label;
+  }
+  $("listen-a").setAttribute("aria-pressed", !reference);
+  $("listen-b").setAttribute("aria-pressed", reference);
+  $("algorithm").value = id;
   state.algorithm = algorithm.id;
-  state.params = { ...algorithm.presets[0].params };
   renderReverb();
   change();
-};
+}
+$("algorithm").onchange = e => listen(e.target.value);
+$("listen-a").onclick = () => listen(state.a.algorithm);
+$("listen-b").onclick = () => listen("reverbsc");
 
 for (const name of ["filter", "reverb"]) {
   const toggle = $(`${name}-on`);
@@ -178,10 +253,9 @@ const held = new Map();
 const keys = [];
 const shortcuts = "zsxdcvgbhnjmq2w3er5t6y7ui";
 const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-let octave = 3;
 let starting;
 function pitch(index) {
-  return 12 * (octave + 1) + index;
+  return 12 * (state.octave + 1) + index;
 }
 function sound(index) {
   engine.noteOn(pitch(index));
@@ -238,6 +312,7 @@ async function press(id, index) {
 
 const keybed = $("keybed");
 function keyboard() {
+  const { octave } = state;
   $("octave").textContent = octave;
   $("up").disabled = octave === 5;
   $("down").disabled = octave === 1;
@@ -282,8 +357,9 @@ function keyboard() {
 keyboard();
 function shiftOctave(by) {
   stopAll();
-  octave = Math.min(5, Math.max(1, octave + by));
+  state.octave = Math.min(5, Math.max(1, state.octave + by));
   keyboard();
+  change();
 }
 $("down").onclick = () => shiftOctave(-1);
 $("up").onclick = () => shiftOctave(1);
@@ -338,7 +414,7 @@ $("loop").onclick = async () => {
   const generation = ++loopGeneration;
   setLoop(!looping);
   if (!looping || !await startAudio() || !looping || generation !== loopGeneration) return;
-  const steps = [0, 7, 12, 15, 19, 14, 7, 10];
+  const { steps, spacing, gate } = phrase;
   function step(i) {
     if (!looping) return;
     const index = steps[i];
@@ -348,8 +424,8 @@ $("loop").onclick = async () => {
     gateTimer = setTimeout(() => {
       release("loop");
       if (last && $("mode").value === "once") setLoop(false);
-    }, 255);
-    loopTimer = setTimeout(() => step((i + 1) % steps.length), last ? 1575 : 325);
+    }, gate);
+    loopTimer = setTimeout(() => step((i + 1) % steps.length), last ? 1575 : spacing);
   }
   step(0);
 };
@@ -384,6 +460,8 @@ $("guide").onclick = () => showPanel("How to play", `
   <p>Choose a sound beside <strong>Play loop</strong>. Use its arrow to select <strong>Play once</strong> and let the tail ring out. You can also tap the piano or use your computer keyboard. The lower octave starts at <kbd>Z</kbd>, the upper at <kbd>Q</kbd>.</p>
   <p>Drag a knob up or right to turn it up. Hold Shift for fine adjustments. You can also focus a dial and press the arrow keys. Double-click to reset it.</p>
   <p>The sound passes through the <strong>Juno-60 filter</strong> first, then into the stereo reverb. Switch either one off to compare it with the original.</p>
+  <p>Choose a reverb for <strong>A</strong> and switch to <strong>B</strong> for Csound’s built-in <strong>reverbsc</strong>. Both hear the same notes and keep ringing. Turn Mix to 100% to isolate the two returns.</p>
+  <p><strong>Wet matched</strong> means the eight-note phrase has the same total wet energy on both sides. After editing a sound, choose <strong>Match wet levels</strong> to measure it again. Short and long tails can still differ in perceived loudness.</p>
   <p>Open <strong>Presets</strong> with the sliders icon and try <strong>Long tail</strong> or the 1970s and 1980s hall colors. <strong>Pre-delay</strong> separates the return from the dry sound by up to 500 ms. Changes to size or velvet noise parameters rebuild the tail.</p>
   <p><a href="https://github.com/kunstmusik/syi-plugins/tree/main/juno60vcf" target="_blank" rel="noopener">Filter reference</a> · <a href="https://github.com/kunstmusik/syi-plugins/tree/main/reverb" target="_blank" rel="noopener">Reverb reference</a></p>`);
 $("licenses").onclick = () => showPanel("Licenses", `
@@ -394,7 +472,7 @@ $("show-code").onclick = () => {
   showPanel("Csound code", `<p>Use these settings with a mono input named <strong>aIn</strong> in Csound 7. Move any global tables above the instrument.</p>
     <pre></pre><button class="primary">Copy code</button>`);
   const code = content.querySelector("pre");
-  code.textContent = exampleCode(state);
+  code.textContent = exampleCode({ ...state, trim: selections[algorithm.id].trim });
   content.querySelector("button").onclick = async e => {
     const button = e.currentTarget;
     try {
@@ -417,7 +495,7 @@ $("settings").onclick = () => {
   presets.add(custom);
   const fields = [];
   function refresh() {
-    const current = algorithm.presets.findIndex(p => algorithm.controls.every(c => p.params[c.key] === state.params[c.key]));
+    const current = presetIndex(algorithm, state.params);
     presets.value = current === -1 ? "custom" : String(current);
     fields.forEach(f => f());
     renderReverb();

@@ -5,6 +5,15 @@ browser with AudioWorklet and shared WebAssembly memory. Choose Pluck, Keys,
 Saw or Percussion. Start the loop or play the piano by touch, mouse or
 computer keyboard. The lower octave starts at `Z` and the upper at `Q`.
 
+Choose a plugin reverb for **A**. Press **B** for Csound's own
+[`reverbsc`](https://csound.com/manual/opcodes/reverbsc/). Both receive
+the same notes continuously, so you can switch halfway through a tail.
+Each algorithm remembers its settings. The source, filter, Mix, Pre-delay
+and master level are shared. Try Scatter's Chamber against the Reference
+preset on B, then compare Long tail on both. At 100% Mix you hear only
+the returns. The reference starts at feedback 0.80, cutoff 12 kHz and
+pitch modulation 1. Its feedback knob stops at 0.99.
+
 The [Juno filter](../juno60vcf/README.md) feeds one of the
 [eight stereo reverbs](../reverb/README.md). Switch either effect off to
 compare. Drag dials vertically or horizontally, hold Shift for fine control,
@@ -31,6 +40,32 @@ Changing size or velvet noise parameters starts a new return with a short
 crossfade. Notes are synthesized locally. The first play gesture loads
 `@csound/browser` 7.0.0 from jsDelivr and the two plugin binaries from
 the site. No audio input or microphone permission is required.
+
+## Wet levels
+
+**Wet matched** means the same total wet energy for the eight-note phrase.
+The measurement sums squared samples across both channels before pre-delay,
+Mix and output saturation. Each trim sets that energy to half the energy
+of the filtered dry phrase. Gain stays fixed as the notes decay. The
+same measurement also works with the filter off. A bright short tail and
+a soft long one can still differ in perceived loudness, and individual
+notes or repeated loops can produce different levels.
+
+The 40 presets have [measured trims](trims.mjs) for each of the four
+sources at 44.1 and 48 kHz, octave 3, with the initial Juno settings.
+After changing the octave, filter or reverb controls, press **Match wet
+levels**. A background worker renders the phrase locally for each side
+that needs measuring. This also works at other device sample rates.
+The active trim appears as `iWetTrim` in **Csound code**. For a different
+input in your own orchestra, adjust this value by ear.
+
+The [measurement](match.mjs) includes the tail until an additional second
+contributes less than one millionth of the accumulated wet energy, with
+a 65-second limit. For velvet noise it waits through the response length.
+After a DSP, preset, source or phrase change, run `npm --prefix wasm run
+calibrate` with the rebuilt modules. Run `npm --prefix wasm run test:levels`
+to re-render all 320 combinations and check each against the target within
+0.05 dB. CI also runs this check before publishing.
 
 ## Local preview
 

@@ -11,6 +11,8 @@
     "test": "node --experimental-wasm-exnref --test tests/runtime.test.mjs",
     "test:juno": "SYI_WASM_DIR=../build-wasm/juno/lib node --experimental-wasm-exnref --test --test-name-pattern=juno60vcf tests/runtime.test.mjs",
     "stage": "python3 stage.py",
+    "calibrate": "node --experimental-wasm-exnref calibrate.mjs --write",
+    "test:levels": "node --experimental-wasm-exnref calibrate.mjs",
     "site": "python3 -B site.py"
   },
   "devDependencies": {

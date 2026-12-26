@@ -5,7 +5,8 @@ from pathlib import Path
 
 from stage import BUILD, RESULT, ROOT, license_files
 
-ASSETS = ("index.html", "style.css", "app.mjs", "audio.mjs", "patches.mjs", "display.mjs", "icon.svg")
+ASSETS = ("index.html", "style.css", "app.mjs", "audio.mjs", "patches.mjs", "display.mjs",
+          "match.mjs", "match-worker.mjs", "trims.mjs", "icon.svg")
 
 
 def stage_site():

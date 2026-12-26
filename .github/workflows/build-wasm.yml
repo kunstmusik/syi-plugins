@@ -53,6 +53,8 @@ jobs:
           if-no-files-found: error
       - name: Stage the Juno and reverb demo
         run: npm --prefix wasm run site
+      - name: Check wet levels against the playground phrase
+        run: npm --prefix wasm run test:levels
       - name: Test the demo in Chrome
         run: node wasm/tests/site.test.mjs
       - name: Upload the GitHub Pages site

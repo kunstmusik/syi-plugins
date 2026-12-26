@@ -4,8 +4,9 @@ Csound 7 opcode libraries for native hosts and [WebAssembly](wasm/README.md).
 Each library has its own README, CMake target, source, examples and tests.
 
 **[Play the Juno-60 filter and eight reverbs in your browser](https://kunstmusik.github.io/syi-plugins/)**.
-Start a loop or use the piano keys, then select **Csound code** to copy
-the current effect settings into an orchestra.
+Start a loop and switch between **A** and **B** to compare any reverb
+with Csound’s built-in `reverbsc` at [matched wet levels](site/README.md#wet-levels).
+Select **Csound code** to copy the active settings into an orchestra.
 
 | Library | Description | Csound |
 | --- | --- | --- |

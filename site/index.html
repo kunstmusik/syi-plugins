@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f1f3f7">
   <title>Plugin playground · syi-plugins</title>
-  <meta name="description" content="Play the Juno-60 filter and eight stereo reverb opcodes for Csound 7 in your browser. Explore presets, shape a sound, and copy the Csound code.">
+  <meta name="description" content="Play the Juno-60 filter and eight stereo reverbs for Csound 7. Compare with reverbsc at matched wet levels and copy the Csound code.">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="preload" href="./space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -90,6 +90,13 @@
           </div>
         </div>
         <div class="dials" id="reverb-dials"></div>
+        <div class="comparison">
+          <div role="group" aria-label="Compare reverbs">
+            <button id="listen-a" aria-pressed="true"><b>A</b><span>Lush Hall</span></button>
+            <button id="listen-b" aria-pressed="false"><b>B</b>reverbsc</button>
+          </div>
+          <button id="match" aria-live="polite">Wet matched</button>
+        </div>
       </section>
     </div>
 
