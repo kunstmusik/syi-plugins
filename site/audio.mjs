@@ -5,6 +5,7 @@ import { algorithms, phrase, sources } from "./patches.mjs";
 export const runtime = "https://cdn.jsdelivr.net/npm/@csound/browser@7.0.0/dist/csound.js";
 export const plugins = ["juno60vcf", "reverb"].map(name => new URL(`./plugins/${name}.wasm`, import.meta.url).href);
 const maxVoices = 16;
+const ksmps = 32;
 
 // Argument order follows the plugin APIs. An asterisk marks values read at
 // init time, which require a new return instance when the setting changes.
@@ -72,7 +73,7 @@ ${measurement ? "-n" : "-odac"} -d -m0
 </CsOptions>
 <CsInstruments>
 sr = ${sampleRate}
-ksmps = 32
+ksmps = ${ksmps}
 nchnls = ${measurement ? 4 : 2}
 nchnls_i = 0
 0dbfs = 1
@@ -188,9 +189,17 @@ function settings(state) {
   return { verb, params };
 }
 
-function phraseEvents(baseNote, token) {
-  return phrase.steps.map((offset, i) =>
-    `i10 ${(phrase.lead + i * phrase.spacing) / 1000} ${phrase.gate / 1000} ${baseNote + offset} ${token}`);
+function phraseEvents(baseNote, token, sampleRate) {
+  // Score events and live messages can round a half-block differently.
+  // Snap both edges on the absolute timeline so errors never accumulate.
+  const blocks = ms => Math.round(ms * sampleRate / (1000 * ksmps));
+  const seconds = n => n * ksmps / sampleRate;
+  return phrase.steps.map((offset, i) => {
+    const ms = phrase.lead + i * phrase.spacing;
+    const start = blocks(ms);
+    const duration = blocks(ms + phrase.gate) - start;
+    return `i10 ${seconds(start)} ${seconds(duration)} ${baseNote + offset} ${token}`;
+  });
 }
 
 // Render one complete phrase with a preroll, measuring both sides before
@@ -204,7 +213,7 @@ export function measurementScore(state, sampleRate) {
   };
   for (const key of verb.live) channels[verb.channel(key)] = params[key];
   const args = verb.init.map(key => params[key]);
-  const events = phraseEvents(12 * (state.octave + 1), 0);
+  const events = phraseEvents(12 * (state.octave + 1), 0, sampleRate);
   const score = [`i${verb.number} 0 -1 ${state.trim ?? 1} ${args.join(" ")}`, "i91 0 -1", ...events, "f0 z"].join("\n");
   const output = `instr 91
   out(${verb.bus}L, ${verb.bus}R, gaSendL, gaSendR)
@@ -402,7 +411,7 @@ export function createEngine(onSampleRate) {
         for (const slot of slots) applyReturn(slot, true);
       }
       setChannel("transport", ++phraseSequence);
-      for (const line of phraseEvents(baseNote, phraseSequence)) event(line);
+      for (const line of phraseEvents(baseNote, phraseSequence, context.sampleRate)) event(line);
     },
     stopPhrase() {
       if (ready) setChannel("transport", 0);

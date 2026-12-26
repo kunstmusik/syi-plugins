@@ -22,8 +22,9 @@ other reverb controls, including color on the plate, halls and bloom.
 **Csound code** gives the effect chain for your own mono input.
 
 To hear a full decay, open the arrow beside **Play loop**, select **Play once**
-and press play. Csound schedules the eight notes with the same 250 ms
-lead-in used for measurement. A fresh one-shot restarts both returns
+and press play. Playback and measurement use the same 250 ms lead-in
+and align each note's start and release to the nearest 32-sample Csound
+block. A fresh one-shot restarts both returns
 together when no keys are held. The notes stop automatically while the
 reverb keeps ringing. Every reverb has a **Long tail** preset. Try 18 seconds in either
 hall, 30 seconds in Bloom or a 9-second velvet noise response. The length

@@ -7,7 +7,8 @@ import { extname } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { algorithms } from "../../site/patches.mjs";
+import { measurementScore } from "../../site/audio.mjs";
+import { algorithms, phrase, referenceInput } from "../../site/patches.mjs";
 
 const runtime = "https://cdn.jsdelivr.net/npm/@csound/browser@7.0.0/dist/csound.js";
 const types = {
@@ -57,6 +58,25 @@ function observeAudio() {
     return analyser;
   };
 }
+
+test("the comparison phrase puts each note edge on the nearest Csound block", () => {
+  const state = { ...referenceInput, algorithm: "reverbsc", source: "pluck" };
+  for (const rate of [44100, 48000, 96000]) {
+    const { csd } = measurementScore(state, rate);
+    const block = Number(csd.match(/^ksmps = (\d+)/m)[1]) / rate;
+    const notes = csd.match(/^i10 .+$/gm);
+    assert.equal(notes.length, phrase.steps.length);
+    for (const [i, note] of notes.entries()) {
+      const [, start, duration] = note.split(" ").map(Number);
+      const ms = phrase.lead + i * phrase.spacing;
+      for (const [time, target] of [[start, ms], [start + duration, ms + phrase.gate]]) {
+        const nearest = Math.round(time / block) * block;
+        assert.ok(Math.abs(time - nearest) < 1e-9, `${rate} Hz, note ${i + 1} falls between blocks`);
+        assert.ok(Math.abs(time - target / 1000) <= block / 2 + 1e-9, `${rate} Hz, note ${i + 1} drifted`);
+      }
+    }
+  }
+});
 
 test("play the Csound instrument under a project URL", async t => {
   const url = process.env.SITE_URL || await serveSite(t);
