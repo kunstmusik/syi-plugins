@@ -58,6 +58,7 @@ def check(plugin, csound, directory, example):
     print(f"{example.name}: wet spread {spread:.3f} dB, mix peak {peak:.4f}")
     if not 0 < peak < 1 or spread > .1:
         raise ValueError("Comparison levels outside tolerance")
+    return levels
 
 
 if __name__ == "__main__":
@@ -70,3 +71,10 @@ if __name__ == "__main__":
         for name in ("ReverbCompare.csd", "Colors.csd", "SpaceAndMotion.csd",
                      "BDVN.csd", "BDVNWidth.csd"):
             check(args.plugin.resolve(), args.csound, Path(tmp), examples / name)
+
+        # The paired hall scores also support switching between files at a cue.
+        halls = []
+        for name in ("LushHall.csd", "WanderHall.csd"):
+            halls.extend(check(args.plugin.resolve(), args.csound, Path(tmp), examples / name))
+        if max(halls) - min(halls) > .1:
+            raise ValueError("Hall levels differ by more than 0.1 dB across files")

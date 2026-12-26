@@ -3,7 +3,8 @@
 All eight Csound 7 opcodes return **stereo wet signals**. Use a long-lived
 return instrument so the tail can finish after the source stops. To compare
 width on headphones, start with [BDVN.csd](examples/BDVN.csd). For the
-plate and halls, start with [ReverbCompare.csd](examples/ReverbCompare.csd).
+plate and halls, start with [ReverbCompare.csd](examples/ReverbCompare.csd)
+or [audition the two halls side by side](#audition-the-halls).
 See [render commands](#listen-and-test) and [license](../LICENSE.md).
 
 The Csound 7 signatures show all arguments. You can omit optional trailing
@@ -179,16 +180,50 @@ a long plate at 2 s. Compare static and chorused `lushhall` at 10 and 18 s,
 front- and back-loaded `wanderhall` at 26 and 34 s, then immediate and
 1.35 s `bloomverb` attacks at 42 and 50 s.
 
-The [level test](tests/check_levels.py) renders each of these scores and
-the two BDVN scores with the dry mix disabled, then checks the full mixes
-for clipping. The p5 trims match the **sum of squared samples across both
-channels** over each complete wet cue to within 0.1 dB in each file. This
-is an energy comparison for a specific excitation. Perceived loudness will
-also depend on spectrum and timing. Set `iDry = 0` to hear just the tails.
-
 All four support 8–384 kHz. Duplicate a mono input to both stereo inputs.
 Decay times are design targets. Filtering, modulation and the initial buildup
 affect measured broadband decay. Leave headroom for sustained signals.
+
+### Audition the halls
+
+[LushHall.csd](examples/LushHall.csd) and [WanderHall.csd](examples/WanderHall.csd)
+use the same 45-second timeline. Each cue plays a bright snap followed by
+a held, reed-like tone. Listen to the snap for the onset and high-frequency
+detail, then follow the pitch and stereo movement as the tone dies away.
+These are original settings inspired by classic Lexicon halls.
+
+After [building the module](#listen-and-test), play either score directly.
+Use the plugin extension for your platform.
+
+```sh
+csound --opcode-lib=build/reverb/reverb.dylib -odac reverb/examples/LushHall.csd
+csound --opcode-lib=build/reverb/reverb.dylib -odac reverb/examples/WanderHall.csd
+```
+
+| Start | Color (`p4`) | `lushhall` | `wanderhall` |
+| ---: | --- | --- | --- |
+| 0 s | Dry | Reference source | Same reference |
+| 2 s | Modern (0) | Gentle chorus, 3.2 s decay | Gentle drift, 3.2 s decay |
+| 7 s | 1980s (1) | Same hall, 11 kHz and 16-bit steps | Same hall, 11 kHz and 16-bit steps |
+| 12 s | 1970s (2) | Same hall, 7.5 kHz and 12-bit steps | Same hall, 7.5 kHz and 12-bit steps |
+| 17 s | 1970s (2) | Small wood hall with light modulation | Front row with a quick, 32 ms buildup |
+| 21 s | 1980s (1) | Wide chorus with audible detuning | Fast, irregular stereo drift |
+| 27 s | 1970s (2) | Deep bass hall with a lingering low end | Late swell with a 380 ms spread |
+| 35 s | 1980s (1) | Bright concert hall with a long tail | Slow drift across a large space |
+
+At 2, 7 and 12 s only color and the compensating wet trim change within
+each file. Compare 21 s across files to hear periodic chorus against seeded
+random motion. Set `iDry = 0` for wet returns after the dry reference.
+To try one setting on its own, keep its score row and change the start time
+to zero. The score columns after the wet trim follow the opcode arguments
+from RT60 through size. Pass `p4` last as `kColor`.
+
+The [level test](tests/check_levels.py) checks the full mixes for clipping
+and measures the **sum of squared samples across both channels** for each
+complete wet cue. The `p5` trims match that energy within 0.1 dB across
+both hall files. The test also checks each of `ReverbCompare`, `Colors`,
+`SpaceAndMotion`, `BDVN` and `BDVNWidth` separately. Perceived loudness
+also depends on spectrum and timing.
 
 ### dplate
 
@@ -287,7 +322,7 @@ Use the module extension for your platform in the commands below.
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target reverb
 ctest --test-dir build -R '^reverb' --output-on-failure
-for name in BDVN BDVNWidth ReverbCompare Colors SpaceAndMotion DVN EDVN Compare; do
+for name in BDVN BDVNWidth ReverbCompare Colors SpaceAndMotion LushHall WanderHall DVN EDVN Compare; do
   csound --opcode-lib=build/reverb/reverb.dylib -W -3 \
     -o "build/reverb/$name.wav" "reverb/examples/$name.csd"
 done
