@@ -15,7 +15,7 @@ the returns. The reference starts at feedback 0.80, cutoff 12 kHz and
 pitch modulation 1. Its feedback knob stops at 0.99.
 
 The [Juno filter](../juno60vcf/README.md) feeds one of the
-[eight stereo reverbs](../reverb/README.md). Switch either effect off to
+[ten stereo reverbs](../reverb/README.md). Switch either effect off to
 compare. Drag dials vertically or horizontally, hold Shift for fine control,
 or use arrow keys. Double-click a dial to reset it. **Presets** opens the
 other reverb controls, including color on the plate, halls and bloom.
@@ -39,10 +39,26 @@ See [the native examples](../reverb/README.md#longer-tails-and-pre-delay)
 for a side-by-side comparison.
 
 The filter's resonance stops at 0.94 to keep the loop below self-oscillation.
-Changing size or velvet noise parameters starts a new return with a short
-crossfade. Notes are synthesized locally. The first play gesture loads
+Changing room size, FFT size, seed, spring travel or velvet noise parameters
+starts a new return with a short crossfade. Notes are synthesized locally.
+The first play gesture loads
 `@csound/browser` 7.0.0 from jsDelivr and the two plugin binaries from
 the site. No audio input or microphone permission is required.
+
+## Two sounds to try
+
+- **Spectral** with **Keys**. Play a chord, then click **Freeze** while it
+  rings. Play more notes at 35% Mix to hear them dry over the sustained
+  chord. Click **Release** to let the chord fade and new notes enter
+  the return. Try **Long window** for clearer pitches or **Gated** for
+  a short, level-sensitive release. You can compare with B while holding.
+  Changing the preset, FFT size, seed or plugin releases the hold.
+- **Spring** with **Percussion**. Compare **Straight** and **Drip**.
+  They differ only in dispersion, so listen for the attack spreading
+  into a chirp. Compare **Damped** and **Driven** against **Drip** to
+  hear what happens in the feedback loop and at the input respectively.
+
+Both have [matching Csound examples](../reverb/README.md#audition-spectral-and-spring).
 
 ## Wet levels
 
@@ -54,7 +70,7 @@ same measurement also works with the filter off. A bright short tail and
 a soft long one can still differ in perceived loudness, and individual
 notes or repeated loops can produce different levels.
 
-The 40 presets have [measured trims](trims.mjs) for each of the four
+The 53 presets have [measured trims](trims.mjs) for each of the four
 sources at 44.1 and 48 kHz, octave 3, with the initial Juno settings.
 After changing the octave, filter or reverb controls, press **Match wet
 levels**. A background worker renders the phrase locally for each side
@@ -62,12 +78,17 @@ that needs measuring. This also works at other device sample rates.
 The active trim appears as `iWetTrim` in **Csound code**. For a different
 input in your own orchestra, adjust this value by ear.
 
+An indefinitely held spectrum has no finite total energy. During a
+freeze, **Level held** keeps the Spectral trim in effect at capture.
+Matching resumes on release. The exported code starts with freeze off
+so the reverb can receive a note before you capture it.
+
 The [measurement](match.mjs) includes the tail until an additional second
 contributes less than one millionth of the accumulated wet energy, with
 a 65-second limit. For velvet noise it waits through the response length.
 After a DSP, preset, source or phrase change, run `npm --prefix wasm run
 calibrate` with the rebuilt modules. Run `npm --prefix wasm run test:levels`
-to re-render all 320 combinations and check each against the target within
+to re-render all 424 combinations and check each against the target within
 0.05 dB. CI also runs this check before publishing.
 
 ## Local preview

@@ -9,7 +9,8 @@ varying mixing. The [dark velvet noise series](DVN.md) lets a composer
 shape the envelope, timbre and width of each tail. The [plate and bloom](TANK.md)
 and [two hall designs](HALLS.md) explore diffusion and motion in feedback loops.
 The [follow-up survey](NEXT.md) ranks six experiments from DAFx, AES
-and ICASSP, starting with spectral freeze and dispersive springs.
+and ICASSP. The first two are now playable as [spectralverb](SPECTRAL.md)
+and [springverb](SPRING.md).
 
 ## The reference sound
 

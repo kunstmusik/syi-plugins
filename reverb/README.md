@@ -1,8 +1,9 @@
 # Reverb
 
-All eight Csound 7 opcodes return **stereo wet signals**. Use a long-lived
+All ten Csound 7 opcodes return **stereo wet signals**. Use a long-lived
 return instrument so the tail can finish after the source stops. To compare
-width on headphones, start with [BDVN.csd](examples/BDVN.csd). For the
+spectral freeze and spring chirps, start with the [paired auditions](#audition-spectral-and-spring).
+For stereo width on headphones, start with [BDVN.csd](examples/BDVN.csd). For the
 plate and halls, start with [ReverbCompare.csd](examples/ReverbCompare.csd)
 or [audition the two halls side by side](#audition-the-halls).
 See [render commands](#listen-and-test) and [license](../LICENSE.md).
@@ -20,6 +21,88 @@ arguments to use the defaults described below.
 | [lushhall](#lushhall) | Stereo | A slow-building chorus hall with separate bass and treble decay |
 | [wanderhall](#wanderhall) | Stereo | A shaped buildup and smooth, repeatable random movement |
 | [bloomverb](#bloomverb) | Stereo | A swell lasting up to four seconds, followed by a long diffuse tail |
+| [spectralverb](#spectralverb) | Mono | A diffuse pitched tail with spectral freeze and gated release |
+| [springverb](#springverb) | Mono | Chirping echoes from two coupled, dispersive springs |
+
+## Audition Spectral and Spring
+
+[Spectral.csd](examples/Spectral.csd) and [Spring.csd](examples/Spring.csd)
+use the same 44-second timeline. Each cue begins with a noise snap, then
+a sustained fifth and a higher note. Set `iDry = 0` to hear the wet
+returns alone after the dry reference. In the [playground](https://kunstmusik.github.io/syi-plugins/),
+try Keys with Spectral or Percussion with Spring.
+
+| Start (s) | Spectral | Spring |
+| ---: | --- | --- |
+| 0 | Dry reference | Dry reference |
+| 2 | Csound `reverbsc` | Csound `reverbsc` |
+| 8 | Open, 2,048 samples | Straight, no dispersion |
+| 14 | Short window, softer pitch definition | Drip, hear the snap turn into a chirp |
+| 20 | Long window, more distinct pitches | Longer travel between echoes |
+| 26 | Dark, nearly centered tail | Damped reflections |
+| 32 | Gated release | Saturated input |
+| 38 | Freeze the fifth, then let the high note in | Short, small-amp sound |
+
+The two scores use a common wet-energy target of half the dry reference
+energy. With `--smacro:LONG=1`, the plugin decays stretch by 2.5×,
+`reverbsc` feedback goes from 0.8 to 0.94 and each wet cue runs for
+17 seconds. Separate trims in p5 and p6 match the two timelines.
+`--smacro:PREDELAY=80` adds 80 ms to each stereo return and its allotted
+time. See [longer tails and pre-delay](#longer-tails-and-pre-delay).
+
+## spectralverb
+
+```csound
+aWetL, aWetR = spectralverb(aSend, kRT60, kHighDecay, kWidth, kFreeze, kGate, iFFTSize, iSeed)
+```
+
+Each frequency bin drives a pair of noise carriers. The pitches of a chord
+can linger while the stereo texture keeps changing. Try a short window
+on drums and a longer window on a held chord.
+
+| Parameter | Range and effect |
+| --- | --- |
+| `kRT60` | 0.15–60 seconds. Low-frequency decay time with the gate off. |
+| `kHighDecay` | 0.05–1.5 times RT60 at high frequencies. The transition centers on 2.2 kHz. Use 1 for uniform decay. |
+| `kWidth` | 0–1. Zero gives identical channels, one gives independent phases. |
+| `kFreeze` | Optional, default 0. At 0.5 or above, hold the last analyzed spectrum and ignore new input. Below 0.5, resume input and decay. |
+| `kGate` | Optional, default 0. Increase toward 1 for a shorter, level-dependent release. Quiet partials disappear first. |
+| `iFFTSize` | Optional, default 2,048. Choose 512, 1,024, 2,048, 4,096 or 8,192 samples. Zero selects the default. |
+| `iSeed` | Optional integer 1–2,147,483,647. Omit or pass zero for the repeatable seed 101. |
+
+The first wet frame follows one hop, a quarter of the FFT size. With 2,048
+samples at 48 kHz this is 10.67 ms. Give the effect a sound to capture
+before freezing. Starting frozen holds silence. In this example, send a
+chord in the first second and keep the instrument alive through the release.
+
+```csound
+kFreeze = linseg:k(0, .999, 0, .001, 1, 2, 1, .001, 0, 1, 0)
+aWetL, aWetR = spectralverb(aSend, 2.8, .7, 1, kFreeze, 0, 2048, 101)
+```
+
+See [spectral design and measurements](research/SPECTRAL.md).
+
+## springverb
+
+```csound
+aWetL, aWetR = springverb(aSend, kRT60, kDispersion, kDamping, kDrive, iTravelMs)
+```
+
+The mono driver excites two coupled springs of slightly different lengths.
+Each stereo pickup favors one spring. With a short impulse, increase
+dispersion to hear the treble arrive later than the bass.
+
+| Parameter | Range and effect |
+| --- | --- |
+| `kRT60` | 0.15–15 seconds. Nominal decay time before extra damping. |
+| `kDispersion` | 0–1. Raises the spread of travel times across frequencies. Zero removes the chirp. |
+| `kDamping` | 0–1. Higher settings remove more treble on each round trip. |
+| `kDrive` | 0–1. Zero gives a linear driver. Higher settings saturate the band-limited input before the springs. |
+| `iTravelMs` | Optional, 10–100 ms. Omit or pass zero for 35 ms. One-way delay of the shorter spring, before dispersion. |
+
+Compare `springverb(aSend, 2.5, 0, .15, 0, 40)` with
+`springverb(aSend, 2.5, .96, .15, 0, 40)` on a pluck. Both new opcodes
+support sample rates from 8 to 384 kHz. See [spring design and measurements](research/SPRING.md).
 
 ## Audition the velvet noise variations
 
@@ -224,7 +307,8 @@ In the [playground](https://kunstmusik.github.io/syi-plugins/), choose
 **Long tail** under **Presets** and turn up **Pre-delay**. Select
 **Play once** with the arrow beside **Play loop** to hear the full decay.
 
-Use either score macro or both with the two hall scores and
+Use either score macro or both with the two hall scores, the
+[spectral and spring scores](#audition-spectral-and-spring) and
 [TailCompare.csd](examples/TailCompare.csd). Edit the `#define` values inside
 `<CsScore>` to save the settings in a local copy.
 
@@ -240,11 +324,12 @@ csound --opcode-lib=build/reverb/reverb.dylib -odac --smacro:LONG=1 --smacro:PRE
   selected pre-delay so the next snap stays clear of the previous return.
 
 TailCompare plays the same dry reference, then `dvnverb`, `edvnverb`,
-`bdvnverb`, `scatterverb`, `dplate`, `lushhall`, `wanderhall` and `bloomverb`.
+`bdvnverb`, `scatterverb`, `dplate`, `lushhall`, `wanderhall`, `bloomverb`,
+`spectralverb` and `springverb`.
 The first return starts at 2 s. With zero pre-delay the returns run for 6 s
 each, or 18 s each with `LONG=1`. Long mode stretches velvet responses from
 3 to 9 s, raises plate feedback from 0.68 to 0.88 and triples the other
-decay times. Columns `p5` and `p6` match wet energy across all eight
+decay times. Columns `p5` and `p6` match wet energy across all ten
 algorithms for the normal and long settings respectively.
 
 The [level test](tests/check_levels.py) checks the full mixes for clipping
@@ -352,7 +437,7 @@ Use the module extension for your platform in the commands below.
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target reverb
 ctest --test-dir build -R '^reverb' --output-on-failure
-for name in BDVN BDVNWidth ReverbCompare Colors SpaceAndMotion LushHall WanderHall DVN EDVN Compare; do
+for name in Spectral Spring TailCompare BDVN BDVNWidth ReverbCompare Colors SpaceAndMotion LushHall WanderHall DVN EDVN Compare; do
   csound --opcode-lib=build/reverb/reverb.dylib -W -3 \
     -o "build/reverb/$name.wav" "reverb/examples/$name.csd"
 done

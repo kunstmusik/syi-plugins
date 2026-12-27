@@ -2,11 +2,12 @@
 
 Research update, December 2026
 
-I would prototype a **spectral reverb with freeze** and a **dispersive
-spring** first. The first can hold a chord after the player lets go, and
-the second can turn a click into a pitch sweep. Both give the
-[playground](https://kunstmusik.github.io/syi-plugins/) a clear listening
-test alongside `reverbsc` and the [existing eight reverbs](../README.md).
+The first two proposals now have working implementations. Try
+[spectralverb](SPECTRAL.md) to hold a chord after you release the keys,
+or [springverb](SPRING.md) to turn a click into a pitch sweep.
+Compare them with `reverbsc` in the
+[playground](https://kunstmusik.github.io/syi-plugins/) or use the
+[paired audition scores](../README.md#audition-spectral-and-spring).
 
 This pass through DAFx, AES, ICASSP and recent preprints complements the
 [earlier survey](README.md). The names, controls and tests below are

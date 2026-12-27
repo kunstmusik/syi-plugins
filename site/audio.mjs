@@ -14,6 +14,8 @@ const effects = {
   wanderhall: { args: ["rt60", "damping", "spin", "wander", "shape", "spread", "*size", "color"] },
   dplate: { args: ["decay", "damping", "bandwidth", "diffusion", "depth", "color"], mono: true },
   bloomverb: { args: ["rt60", "attack", "diffusion", "rate", "depth", "color"] },
+  spectralverb: { args: ["rt60", "high", "width", "freeze", "gate", "*fft", "*seed"], mono: true },
+  springverb: { args: ["rt60", "dispersion", "damping", "drive", "*travel"], mono: true },
   scatterverb: { args: ["rt60", "high", "motion", "*size"] },
   dvnverb: { args: ["*seconds", "*density", "*brightness", "*seed"], mono: true },
   edvnverb: { args: ["*seconds", "gainTable", "toneTable", "*density", "*seed"], mono: true },
@@ -186,6 +188,10 @@ function settings(state) {
     const value = clamp(state.params?.[control.key], control.min, control.max, control.value);
     return [control.key, control.step === 1 ? Math.round(value) : value];
   }));
+  if (verb.id === "spectralverb") {
+    params.fft = 512 * 2 ** params.window;
+    params.freeze = Number(Boolean(state.frozen));
+  }
   return { verb, params };
 }
 
@@ -205,7 +211,8 @@ function phraseEvents(baseNote, token, sampleRate) {
 // Render one complete phrase with a preroll, measuring both sides before
 // pre-delay, mix, master gain or the output saturator. No user audio is read.
 export function measurementScore(state, sampleRate) {
-  const { verb, params } = settings(state);
+  // A held spectrum has no finite tail. Measure the released sound only.
+  const { verb, params } = settings({ ...state, frozen: false });
   const source = sources.findIndex(s => s.id === state.source);
   const channels = {
     source, cutoff: state.cutoff, resonance: state.resonance, drive: state.drive, filter: Number(state.filter),
@@ -240,7 +247,11 @@ export function exampleCode(state) {
     lines.push(`aSend = juno60vcf(aSend, ${state.cutoff}, ${state.resonance}, ${state.drive})`);
   }
   if (state.reverb) {
+    if (verb.id === "spectralverb") {
+      lines.push("kFreeze = 0  ; Switch to 1 while a note rings, then back to 0 to release");
+    }
     const args = effect.args.map(key => {
+      if (key === "freeze") return "kFreeze";
       if (key === "sr") return "sr";
       if (key === "cutoff") return `min(${params.cutoff}, sr * .49)`;
       if (key === "gainTable") return tables[params.contour].split(" ")[0];
@@ -408,7 +419,10 @@ export function createEngine(onSampleRate) {
       // A new one-shot starts the modulation phases together. Repeats of
       // the loop and A/B changes always leave both returns ringing.
       if (once && (phraseSequence || voiceSequence) && !voices.size) {
-        for (const slot of slots) applyReturn(slot, true);
+        for (const slot of slots) {
+          if (slot.active?.verb.id === "spectralverb" && controls.get("spectralverb_freeze")) continue;
+          applyReturn(slot, true);
+        }
       }
       setChannel("transport", ++phraseSequence);
       for (const line of phraseEvents(baseNote, phraseSequence, context.sampleRate)) event(line);

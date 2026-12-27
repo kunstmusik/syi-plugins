@@ -131,12 +131,14 @@ const reverbs = [
   ["lushhall(aHit, aHit, 1.5, 1.15, .55, .38, 1.2, 1)", [352, .10707], [1221, .10703]],
   ["wanderhall(aHit, aHit, 1.5, .4, 1.1, 1.8, .68, 160, 1)", [252, .09201], [252, .08987]],
   ["bloomverb(aHit, aHit, 1.5, .1, .82, .3, .4)", [1907, .09771], [1907, .09709]],
+  ["spectralverb(aHit, 1.5, .6, 1, 0, 0, 2048, 101)", [512, .475046], [512, .475058]],
+  ["springverb(aHit, 2.1, .85, .24, .16, 35)", [1680, .076920], [1680, .078852]],
   ["dvnverb(aHit, .125, 4000, .5, 101)", [264, .37350], [269, .36701]],
   ["edvnverb(aHit, .125, giGain, giTone, 4000, 101)", [260, .5], [265, .5]],
   ["bdvnverb(aHit, .125, giGain, giTone, 4000, 101, 1.7, 1)", [256, .5], [256, .5]],
 ];
 
-test("reverb registers alone and renders all eight wet returns", async t => {
+test("reverb registers alone and renders all ten wet returns", async t => {
   const api = await load("reverb");
   for (const [call, expectedL, expectedR] of reverbs) {
     const name = call.split("(")[0];
@@ -183,7 +185,7 @@ const filteredTail = `
     aL, aR = bdvnverb(aFiltered, .125, giGain, giTone, 4000, 101, 1.7, 1)`;
 const nonSpatialOpcodes = ["juno60vcf", ...reverbs.map(([call]) => call.split("(")[0])];
 
-test("Juno and reverb register nine opcodes and render a filtered stereo tail", async () => {
+test("Juno and reverb register eleven opcodes and render a filtered stereo tail", async () => {
   const api = await load("juno60vcf", "reverb");
   const [left, right] = render(api, `${filteredTail}\n  out(aL, aR)`, { expected: nonSpatialOpcodes });
   checkStereo(left, right, "Juno and reverb");

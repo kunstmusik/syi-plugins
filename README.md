@@ -3,7 +3,7 @@
 Csound 7 opcode libraries for native hosts and [WebAssembly](wasm/README.md).
 Each library has its own README, CMake target, source, examples and tests.
 
-**[Play the Juno-60 filter and eight reverbs in your browser](https://kunstmusik.github.io/syi-plugins/)**.
+**[Play the Juno-60 filter and ten reverbs in your browser](https://kunstmusik.github.io/syi-plugins/)**.
 Start a loop and switch between **A** and **B** to compare any reverb
 with Csound’s built-in `reverbsc` at [matched wet levels](site/README.md#wet-levels).
 Select **Csound code** to copy the active settings into an orchestra.
@@ -11,7 +11,7 @@ Select **Csound code** to copy the active settings into an orchestra.
 | Library | Description | Csound |
 | --- | --- | --- |
 | [juno60vcf](juno60vcf/README.md) | Juno-60 four-pole lowpass filter with nonlinear resonance feedback | 7 |
-| [reverb](reverb/README.md) | Eight wet-only reverbs including three dark velvet noise variants, a plate, two halls, bloom and scattering feedback | 7 |
+| [reverb](reverb/README.md) | Ten wet-only reverbs including spectral freeze, dispersive springs, three dark velvet noise variants, a plate, two halls, bloom and scattering feedback | 7 |
 | [spatial](spatial/README.md) | Ambisonic encoding, shoebox reflections, 22-tap reverb, Doppler, and multichannel output processing | 7 |
 
 ## License

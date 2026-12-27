@@ -11,7 +11,7 @@ Apache-2.0 grant. See `LICENSE.md`, `NOTICE` and `BUILD-INFO.json` in the ZIP.
 | File | Csound opcodes |
 | --- | --- |
 | [juno60vcf.wasm](https://github.com/kunstmusik/syi-plugins/tree/main/juno60vcf) | `juno60vcf` |
-| [reverb.wasm](https://github.com/kunstmusik/syi-plugins/tree/main/reverb) | `scatterverb`, `dplate`, `lushhall`, `wanderhall`, `bloomverb`, `dvnverb`, `edvnverb`, `bdvnverb` |
+| [reverb.wasm](https://github.com/kunstmusik/syi-plugins/tree/main/reverb) | `scatterverb`, `dplate`, `lushhall`, `wanderhall`, `bloomverb`, `spectralverb`, `springverb`, `dvnverb`, `edvnverb`, `bdvnverb` |
 | [spatial.wasm](https://github.com/kunstmusik/syi-plugins/tree/main/spatial) | `spatial_*` opcodes for Ambisonics, reflections, Doppler, mixing and binaural output |
 
 ## Play a filtered noise burst through a plate
@@ -62,7 +62,7 @@ i1 0 3
 };
 ```
 
-All eight reverb opcodes return wet stereo audio. Mix the dry signal separately.
+All ten reverb opcodes return wet stereo audio. Mix the dry signal separately.
 Keep the instrument running through the decay, as the example does.
 
 For an orchestra that also uses spatial opcodes, copy `spatial.wasm` to

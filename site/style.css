@@ -92,6 +92,9 @@ select option { color: var(--ink); background: #fff }
 .comparison [aria-pressed] { height: 32px; min-width: 116px; padding: 0 12px; border-radius: 7px; color: #48546b; font-weight: 600 }
 .comparison [aria-pressed=true] { background: white; color: var(--ink); box-shadow: 0 1px 4px #1e295624 }
 .comparison [aria-pressed=true] b { color: var(--value) }
+#freeze[hidden] { display: none }
+#freeze { min-width: 78px; border: 1px solid #ccd6ec; color: var(--blue); background: #f4f7ff }
+#freeze[aria-pressed=true] { background: var(--blue); color: white; border-color: var(--blue) }
 #match { font-size: 13px; font-weight: 600; min-height: 32px; color: var(--blue) }
 #match:enabled:hover { text-decoration: underline }
 #match:disabled { color: var(--muted); opacity: 1 }
@@ -293,6 +296,10 @@ dialog .strip { justify-content: space-between; margin-bottom: 16px }
   footer { justify-content: center; flex-wrap: wrap; gap: 4px 24px; padding: 15px 0 }
   .engine-status { bottom: 2px; left: 20px; font-size: 10px }
   dialog { padding: 15px }
+}
+@media (max-width: 475px), (min-width: 821px) and (max-width: 905px) {
+  .comparison:has(#freeze:not([hidden])) { flex-wrap: wrap }
+  #freeze:not([hidden]) + #match { flex-basis: 100% }
 }
 @media (max-width: 385px) {
   .comparison [aria-pressed] { padding-inline: 6px; gap: 3px; font-size: 12px }

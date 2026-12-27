@@ -221,6 +221,8 @@ static OENTRY localops[] = {
 
 int32_t tank_register(CSOUND *);
 int32_t halls_register(CSOUND *);
+int32_t spectral_register(CSOUND *);
+int32_t spring_register(CSOUND *);
 
 PUBLIC int32_t csoundModuleCreate(CSOUND *csound)
 {
@@ -233,6 +235,8 @@ PUBLIC int32_t csoundModuleInit(CSOUND *csound)
     int32_t result = csound->AppendOpcodes(csound, localops, sizeof(localops) / sizeof(*localops));
     result |= tank_register(csound);
     result |= halls_register(csound);
+    result |= spectral_register(csound);
+    result |= spring_register(csound);
     return result;
 }
 

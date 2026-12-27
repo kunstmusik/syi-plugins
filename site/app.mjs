@@ -19,7 +19,10 @@ const state = {
   source: sources[0].id, volume: .65, reverb: true, mix: mix.value, preDelay: preDelay.value,
   algorithm: algorithm.id, a: selections[algorithm.id], b: selections.reverbsc,
   get params() { return selections[this.algorithm].params; },
-  set params(values) { selections[this.algorithm].params = values; },
+  set params(values) {
+    selections[this.algorithm].params = values;
+    selections[this.algorithm].frozen = false;
+  },
 };
 
 const measured = new Map();
@@ -34,6 +37,7 @@ function refreshTrims() {
   const column = sources.findIndex(s => s.id === source);
   const needed = [];
   for (const voice of [state.a, state.b]) {
+    if (voice.frozen) continue;
     const { algorithm: id, params } = voice;
     const index = presetIndex(algorithms.find(a => a.id === id), params);
     if (index >= 0 && standard && trims[sampleRate]) {
@@ -54,12 +58,13 @@ function refreshTrims() {
     worker = null;
   }
   pending = needed;
-  const matched = !pending.length;
+  const matched = !pending.length && !state.a.frozen;
   const button = $("match");
   button.dataset.matched = matched;
-  button.textContent = matched ? "Wet matched" : worker ? "Matching…" : "Match wet levels";
-  button.disabled = matched || !!worker;
-  button.title = matched ? "Same stereo wet energy for the eight-note phrase" : "Measure this phrase and match the two returns";
+  button.textContent = state.a.frozen ? "Level held" : matched ? "Wet matched" : worker ? "Matching…" : "Match wet levels";
+  button.disabled = matched || !!worker || !!state.a.frozen;
+  button.title = state.a.frozen ? "Release the held spectrum to match the decaying returns"
+    : matched ? "Same stereo wet energy for the eight-note phrase" : "Measure this phrase and match the two returns";
 }
 
 $("match").onclick = async () => {
@@ -84,7 +89,22 @@ $("match").onclick = async () => {
   refreshTrims();
 };
 
+function showFreeze() {
+  const button = $("freeze");
+  button.hidden = state.algorithm !== "spectralverb" && !state.a.frozen;
+  button.disabled = !state.reverb || !engine.analyser;
+  button.setAttribute("aria-pressed", Boolean(state.a.frozen));
+  button.textContent = state.a.frozen ? "Release" : "Freeze";
+  button.title = state.a.frozen ? "Resume the decay and admit new notes" : "Play a note, then hold its ringing spectrum";
+}
+
+$("freeze").onclick = () => {
+  state.a.frozen = !state.a.frozen;
+  change();
+};
+
 function change() {
+  showFreeze();
   refreshTrims();
   engine.update(state);
   display.update(state);
@@ -100,6 +120,7 @@ function listen(id) {
   algorithm = algorithms.find(a => a.id === id);
   const reference = id === "reverbsc";
   if (!reference) {
+    if (state.a.algorithm !== id) state.a.frozen = false;
     state.a = selections[id];
     $("listen-a").querySelector("span").textContent = algorithm.label;
   }
@@ -118,6 +139,7 @@ for (const name of ["filter", "reverb"]) {
   const toggle = $(`${name}-on`);
   toggle.onclick = () => {
     state[name] = !state[name];
+    if (!state.reverb) state.a.frozen = false;
     toggle.setAttribute("aria-checked", state[name]);
     toggle.title = `${state[name] ? "Bypass" : "Enable"} ${name}`;
     $(name).classList.toggle("bypassed", !state[name]);
@@ -278,6 +300,7 @@ function startAudio() {
   if (!engine.analyser) $("engine-status").textContent = "Loading audio…";
   starting = engine.start(state).then(() => {
     $("engine-status").textContent = "";
+    showFreeze();
     return true;
   }).catch(error => {
     console.error(error);
@@ -439,6 +462,10 @@ $("loop").onclick = async () => {
 };
 function stopAll() {
   setLoop(false);
+  if (state.a.frozen) {
+    state.a.frozen = false;
+    change();
+  }
   firstTap = undefined;
   for (const id of held.keys()) release(id);
   engine.silence();
@@ -470,7 +497,8 @@ $("guide").onclick = () => showPanel("How to play", `
   <p>The sound passes through the <strong>Juno-60 filter</strong> first, then into the stereo reverb. Switch either one off to compare it with the original.</p>
   <p>Choose a reverb for <strong>A</strong> and switch to <strong>B</strong> for Csound’s built-in <strong>reverbsc</strong>. Both hear the same notes and keep ringing. Turn Mix to 100% to isolate the two returns.</p>
   <p><strong>Wet matched</strong> means the eight-note phrase has the same total wet energy on both sides. After editing a sound, choose <strong>Match wet levels</strong> to measure it again. Short and long tails can still differ in perceived loudness.</p>
-  <p>Open <strong>Presets</strong> with the sliders icon and try <strong>Long tail</strong> or the 1970s and 1980s hall colors. <strong>Pre-delay</strong> separates the return from the dry sound by up to 500 ms. Changes to size or velvet noise parameters rebuild the tail.</p>
+  <p>Try <strong>Spectral</strong> with Keys. Press <strong>Freeze</strong> while a chord rings, play over it, then press <strong>Release</strong>. The held sound keeps its last gain. For <strong>Spring</strong>, compare Straight and Drip with Percussion to hear the chirp.</p>
+  <p>Open <strong>Presets</strong> with the sliders icon and try <strong>Long tail</strong> or the 1970s and 1980s hall colors. <strong>Pre-delay</strong> separates the return from the dry sound by up to 500 ms. Changing room size, FFT size, seed, spring travel or velvet noise parameters rebuilds the tail.</p>
   <p><a href="https://github.com/kunstmusik/syi-plugins/tree/main/juno60vcf" target="_blank" rel="noopener">Filter reference</a> · <a href="https://github.com/kunstmusik/syi-plugins/tree/main/reverb" target="_blank" rel="noopener">Reverb reference</a></p>`);
 $("licenses").onclick = () => showPanel("Licenses", `
   <p>Juno and reverb by Steven Yi. <a href="./licenses/LICENSES/Apache-2.0.txt" target="_blank">Apache License 2.0</a> · <a href="./licenses/NOTICE.txt" target="_blank">Notices</a></p>
@@ -522,13 +550,21 @@ $("settings").onclick = () => {
     field.append(input);
     if (choices) {
       choices.forEach((choice, i) => input.add(new Option(choice, i)));
-      input.onchange = () => { state.params[key] = Number(input.value); refresh(); };
+      input.onchange = () => {
+        if (key === "window") state.a.frozen = false;
+        state.params[key] = Number(input.value);
+        refresh();
+      };
       fields.push(() => { input.value = state.params[key]; });
     } else {
       const output = document.createElement("output");
       field.append(output);
       Object.assign(input, {type: "range", min: 0, max: 1000, step: 1});
-      input.oninput = () => { state.params[key] = fromFraction(control, input.value / 1000); refresh(); };
+      input.oninput = () => {
+        if (key === "seed") state.a.frozen = false;
+        state.params[key] = fromFraction(control, input.value / 1000);
+        refresh();
+      };
       fields.push(() => {
         const value = state.params[key];
         input.value = Math.round(fraction(control, value) * 1000);

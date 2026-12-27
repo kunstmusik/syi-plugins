@@ -93,6 +93,29 @@ export const algorithms = [
     ["Glacier", 16, 1.7, .85, .09, .6, 3],
     ["Long tail", 30, 2, .9, .12, .7, 0],
   ]),
+  patch("spectralverb", "Spectral", "Freeze a ringing chord, play over it and release. Larger FFT windows bring out individual pitches. Gate shortens quiet partials first.", [
+    decay, dial("high", "Treble", .05, 1.5, .01, "×"), dial("width", "Width"),
+    dial("gate", "Gate"), choice("window", "FFT size", ["512", "1024", "2048", "4096", "8192"]), seed,
+  ], [
+    ["Open", 2.8, .7, 1, 0, 2, 101],
+    ["Short window", 2.8, .7, 1, 0, 0, 101],
+    ["Long window", 2.8, .7, 1, 0, 4, 101],
+    ["Dark center", 4, .1, .1, 0, 3, 101],
+    ["Gated", 2, .7, 1, 1, 2, 101],
+    ["Long tail", 18, .8, 1, 0, 3, 101],
+  ]),
+  patch("springverb", "Spring", "Two coupled springs. Raise dispersion for a chirping attack, travel time for more space between echoes and drive for input saturation.", [
+    { ...decay, max: 15 }, dial("dispersion", "Dispersion"), dial("damping", "Damping"),
+    dial("drive", "Drive"), dial("travel", "Travel", 10, 100, 1, "ms"),
+  ], [
+    ["Drip", 2.5, .96, .15, 0, 40],
+    ["Straight", 2.5, 0, .15, 0, 40],
+    ["Long travel", 2.5, .96, .15, 0, 85],
+    ["Damped", 2.5, .96, .93, 0, 40],
+    ["Driven", 2.5, .96, .15, 1, 40],
+    ["Small amp", .95, .36, .48, .28, 22],
+    ["Long tail", 10, .68, .4, .17, 42],
+  ]),
   patch("scatterverb", "Scatter", "Moving feedback paths with independent low and high decay.", [
     { ...decay, min: .1 }, { ...decay, key: "high", label: "Treble", min: .1 },
     dial("motion", "Motion"), { ...size, min: .25 },

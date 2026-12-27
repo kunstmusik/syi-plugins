@@ -7,7 +7,7 @@ two plugins. The CI download includes all three.
 [Play the browser example](USAGE.md) with the plugins from the
 [Build browser plugins workflow](https://github.com/kunstmusik/syi-plugins/actions/workflows/build-wasm.yml).
 Successful pushes to `main` and manual runs provide a versioned ZIP under
-**Artifacts**. The download includes Juno, all eight reverbs and spatial.
+**Artifacts**. The download includes Juno, all ten reverbs and spatial.
 The [Apache-2.0 grant](../LICENSE.md) excludes spatial. Its
 [redistribution rights](../OPEN_SOURCE.md#spatial-restrictions) remain unresolved.
 

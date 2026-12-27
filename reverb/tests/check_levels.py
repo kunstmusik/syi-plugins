@@ -64,12 +64,17 @@ def check(plugin, csound, directory, example):
 def check_tails(plugin, csound, directory, example):
     source = example.read_text()
     wet = source.replace("iDry = .55", "iDry = 0")
-    comparison = example.name == "TailCompare.csd"
+    paired = example.name in ("Spectral.csd", "Spring.csd")
+    if paired:
+        seconds, run, extra, count = 44, 6, 11, 7
+    elif example.name == "TailCompare.csd":
+        seconds, run, extra, count = 62, 6, 12, 10
+    else:
+        seconds, run, extra, count = 45, 5, 15, 7
     samples = 48000 * 2
     reference = 2 * samples
     normal = render(plugin, csound, directory, wet)
-    run = 6 if comparison else 5
-    if len(normal) != (50 if comparison else 45) * samples:
+    if len(normal) != seconds * samples:
         raise ValueError("Unexpected default timeline")
 
     # Delay the stereo return only. The dry snap must still start on the beat.
@@ -86,22 +91,27 @@ def check_tails(plugin, csound, directory, example):
     del shifted
 
     long = render(plugin, csound, directory, wet, "--smacro:LONG=1", "--smacro:PREDELAY=80")
-    extra = 12 if comparison else 15
-    count = 8 if comparison else 7
     expected = len(normal) + count*(extra*samples + round(.08*samples))
     if abs(len(long)-expected) > 64 or not 0 < max(map(abs, long)) < 1:
         raise ValueError("Invalid extended return or timeline")
-    if comparison:
-        for audio, duration in ((normal, 6), (long, 18.08)):
+    if paired or example.name == "TailCompare.csd":
+        for audio, duration in ((normal, run), (long, run + extra + .08)):
             step = round(duration*samples)
             levels = []
+            if paired:
+                # Both files target half the dry stereo energy in either run.
+                levels.append(10*math.log10(.5*math.fsum(x*x for x in audio[:reference])))
             for start in range(reference, len(audio), step):
                 cue = audio[start:start+step]
                 levels.append(10*math.log10(math.fsum(x*x for x in cue)))
-                if duration > 6 and max(map(abs, cue[6*samples:])) < 1e-5:
+                # Short and gated treatments can finish inside the original
+                # cue. Check the first full-length variation in each pair.
+                require_tail = not paired or start == reference + step
+                if (duration > run and require_tail
+                        and max(map(abs, cue[run*samples:])) < 1e-5):
                     raise ValueError("Missing long tail")
             if max(levels)-min(levels) > .1:
-                raise ValueError("Tail comparison wet levels differ")
+                raise ValueError(f"{example.name} wet levels differ")
     elif max(map(abs, long[last:last+samples])) < 1e-5:
         raise ValueError("Hall tail ends at original cue boundary")
     print(f"{example.name} pre-delay and long tail passed")
@@ -124,5 +134,8 @@ if __name__ == "__main__":
             halls.extend(check(args.plugin.resolve(), args.csound, Path(tmp), examples / name))
         if max(halls) - min(halls) > .1:
             raise ValueError("Hall levels differ by more than 0.1 dB across files")
-        for name in ("LushHall.csd", "WanderHall.csd", "TailCompare.csd"):
+        for name in ("Spectral.csd", "Spring.csd"):
+            check(args.plugin.resolve(), args.csound, Path(tmp), examples / name)
+        for name in ("LushHall.csd", "WanderHall.csd", "TailCompare.csd",
+                     "Spectral.csd", "Spring.csd"):
             check_tails(args.plugin.resolve(), args.csound, Path(tmp), examples / name)

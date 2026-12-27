@@ -38,8 +38,12 @@ instr 1
       aL, aR = lushhall(aSend, aSend, iSeconds, 1.15, .85, .33, .75, 1)
     elseif p4 == 7 then
       aL, aR = wanderhall(aSend, aSend, iSeconds, .15, .65, 1.30, .61, 105, 1)
-    else
+    elseif p4 == 8 then
       aL, aR = bloomverb(aSend, aSend, iSeconds, .65, .78, .17, .45, 0)
+    elseif p4 == 9 then
+      aL, aR = spectralverb(aSend, iSeconds, .7, 1, 0, 0, 2048, 101)
+    else
+      aL, aR = springverb(aSend, iSeconds, .96, .15, 0, 40)
     endif
     if iPre > 0 then
       aL = delay:a(aL, iPre)
@@ -72,6 +76,8 @@ i1   +   $RUN   5    0.720130  0.527469  ; dplate
 i1   +   $RUN   6    0.754962  0.831476  ; lushhall
 i1   +   $RUN   7    1.106516  1.293210  ; wanderhall
 i1   +   $RUN   8    0.303259  0.161111  ; bloomverb
+i1   +   $RUN   9    0.497695  0.507153  ; spectralverb
+i1   +   $RUN  10    0.524813  0.538140  ; springverb
 e
 </CsScore>
 </CsoundSynthesizer>

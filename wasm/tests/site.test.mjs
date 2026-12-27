@@ -199,6 +199,49 @@ test("play the Csound instrument under a project URL", async t => {
   await page.click("#loop");
   await page.waitForSelector('#loop[aria-pressed="false"]');
 
+  // A short gate should fall silent quickly, except during an explicit hold.
+  await page.selectOption("#algorithm", "spectralverb");
+  await page.click("#settings");
+  await page.selectOption("#preset", { label: "Gated" });
+  await page.click("#close-panel");
+  await mix.press("End");
+  await page.keyboard.down("z");
+  const now = () => page.evaluate(() => window.audioSeconds());
+  await page.waitForFunction(t => window.audioSeconds() > t && window.hasSignal(), (await now()) + .4);
+  await page.click("#freeze");
+  await page.keyboard.up("z");
+  assert.equal(await page.getAttribute("#freeze", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("#match", "data-matched"), "false");
+  assert.ok(await page.isDisabled("#match"));
+  const captured = await now();
+  await page.click("#listen-b");
+  await page.click("#listen-a");
+  await page.waitForFunction(t => window.audioSeconds() > t, captured + 2.2);
+  assert.ok(await page.evaluate(() => window.hasSignal()), "lost held spectrum");
+  await page.setViewportSize({ width: 320, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click("#freeze");
+  await page.waitForFunction(() => !window.hasSignal());
+  assert.equal(await page.getAttribute("#match", "data-matched"), "true");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole("slider", { name: "Width" }).press("Home");
+  await page.click("#match");
+  await page.waitForSelector('#match[data-matched="true"]');
+  await page.click("#show-code");
+  assert.match(await page.locator("dialog[open] pre").innerText(),
+    /spectralverb\(aSend, 2, 0\.7, 0, kFreeze, 1, 2048, 101\)/);
+  await page.click("#close-panel");
+  await page.selectOption("#algorithm", "springverb");
+  assert.ok(await page.isHidden("#freeze"));
+  await page.getByRole("slider", { name: "Dispersion" }).press("ArrowLeft");
+  await page.click("#match");
+  await page.waitForSelector('#match[data-matched="true"]');
+  await page.click("#show-code");
+  assert.match(await page.locator("dialog[open] pre").innerText(),
+    /springverb\(aSend, 2\.5, 0\.95, 0\.15, 0, 40\)/);
+  await page.click("#close-panel");
+  await page.click("#reset-verb");
+
   // Play a single phrase, then leave the engine running for the return.
   await preDelay.press("End");
   await page.selectOption("#algorithm", "lushhall");

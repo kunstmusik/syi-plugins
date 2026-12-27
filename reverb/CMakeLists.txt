@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-syi_add_plugin(reverb NonSpatial src/scatterverb.c src/dvn.c src/tank.c src/halls.c)
+syi_add_plugin(reverb NonSpatial src/scatterverb.c src/dvn.c src/tank.c src/halls.c
+               src/spectral.c src/spring.c)
 target_sources(reverb PRIVATE ../common/stereo_convolution.c)
 target_include_directories(reverb PRIVATE ../common)
 
@@ -9,7 +10,7 @@ if(BUILD_TESTING)
   add_test(NAME reverb
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_reverb.py"
             "$<TARGET_FILE:reverb>" "${CSOUND_EXECUTABLE}")
-  foreach(test dvn bdvn ambience levels)
+  foreach(test dvn bdvn ambience levels spectral spring)
     add_test(NAME reverb_${test}
       COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_${test}.py"
               "$<TARGET_FILE:reverb>" "${CSOUND_EXECUTABLE}")
